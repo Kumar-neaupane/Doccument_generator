@@ -10,6 +10,20 @@ function readJson(response, fallbackMessage) {
   return response.data
 }
 
+export function extractBusinessProfile(data) {
+  const profile = data?.business || data?.data?.business || data
+  if (
+    !profile ||
+    typeof profile !== 'object' ||
+    Array.isArray(profile) ||
+    typeof profile.businessName !== 'string' ||
+    typeof profile.businessType !== 'string'
+  ) {
+    return null
+  }
+  return profile
+}
+
 export const businessService = {
   getMe() {
     return api

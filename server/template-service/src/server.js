@@ -9,6 +9,7 @@ const morgan = require("morgan");
 const rateLimit = require("express-rate-limit");
 
 const connectDB = require("./db");
+const templateRoutes = require("./routes/templateRoutes");
 
 const app = express();
 const PORT = process.env.PORT || 5004;
@@ -33,6 +34,8 @@ app.get("/health", (req, res) => {
     message: "Service is running"
   });
 });
+
+app.use("/api/templates", templateRoutes);
 
 const startServer = async () => {
   try {

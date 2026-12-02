@@ -3,6 +3,8 @@ const mongoose = require("mongoose");
 const Business = require("../models/Business");
 
 const PAN_PATTERN = /^[A-Z0-9]{9,10}$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const CONTACT_PATTERN = /^\+?[0-9][0-9\s().-]{5,19}$/;
 const BUSINESS_TYPES = new Set([
   "Sole Proprietorship",
   "Partnership",
@@ -12,8 +14,19 @@ const BUSINESS_TYPES = new Set([
   "Public Limited Company",
   "Other",
 ]);
+const OPTIONAL_TEXT_FIELDS = {
+  ownerName: "Owner name",
+  businessRegistrationNumber: "Business registration number",
+  contactNumber: "Contact number",
+  email: "Business email",
+};
 
 const isBlank = (value) => !String(value ?? "").trim();
+
+function optionalText(value) {
+  const text = String(value ?? "").trim();
+  return text || null;
+}
 
 function normalizeBusiness(body) {
   return {
@@ -21,7 +34,17 @@ function normalizeBusiness(body) {
     businessType: String(body.businessType ?? "").trim(),
     businessAddress: String(body.businessAddress ?? "").trim(),
     panNumber: String(body.panNumber ?? "").trim().toUpperCase(),
+    ownerName: optionalText(body.ownerName),
+    businessRegistrationNumber: optionalText(body.businessRegistrationNumber),
+    contactNumber: optionalText(body.contactNumber),
+    email: optionalText(body.email)?.toLowerCase() || null,
   };
+}
+
+function isValidContactNumber(value) {
+  if (!value) return true;
+  const digits = value.replace(/\D/g, "");
+  return CONTACT_PATTERN.test(value) && digits.length >= 7 && digits.length <= 15;
 }
 
 function validateBusiness(data) {
@@ -37,7 +60,38 @@ function validateBusiness(data) {
   if (isBlank(data.panNumber)) errors.panNumber = "PAN number is required.";
   else if (!PAN_PATTERN.test(data.panNumber)) errors.panNumber = "Enter a valid PAN number.";
 
+  if (data.ownerName && data.ownerName.length > 150) {
+    errors.ownerName = "Owner name must be 150 characters or fewer.";
+  }
+
+  if (data.businessRegistrationNumber && data.businessRegistrationNumber.length > 100) {
+    errors.businessRegistrationNumber =
+      "Business registration number must be 100 characters or fewer.";
+  }
+
+  if (data.contactNumber && data.contactNumber.length > 30) {
+    errors.contactNumber = "Contact number must be 30 characters or fewer.";
+  } else if (!isValidContactNumber(data.contactNumber)) {
+    errors.contactNumber = "Enter a valid contact number (7 to 15 digits).";
+  }
+
+  if (data.email && data.email.length > 254) {
+    errors.email = "Business email must be 254 characters or fewer.";
+  } else if (data.email && !EMAIL_PATTERN.test(data.email)) {
+    errors.email = "Enter a valid business email address.";
+  }
+
   return errors;
+}
+
+function validateOptionalFieldTypes(body) {
+  return Object.entries(OPTIONAL_TEXT_FIELDS).reduce((errors, [field, label]) => {
+    const value = body[field];
+    if (value !== undefined && value !== null && typeof value !== "string") {
+      errors[field] = `${label} must be text.`;
+    }
+    return errors;
+  }, {});
 }
 
 function firstValidationMessage(errors) {
@@ -52,6 +106,10 @@ function serializeBusiness(business) {
     businessType: business.businessType,
     businessAddress: business.businessAddress,
     panNumber: business.panNumber,
+    ownerName: business.ownerName ?? null,
+    businessRegistrationNumber: business.businessRegistrationNumber ?? null,
+    contactNumber: business.contactNumber ?? null,
+    email: business.email ?? null,
     createdAt: business.createdAt,
     updatedAt: business.updatedAt,
   };
@@ -75,6 +133,7 @@ const createBusiness = async (req, res) => {
 
   const data = normalizeBusiness(body);
   const errors = validateBusiness(data);
+  Object.assign(errors, validateOptionalFieldTypes(body));
   if (Object.keys(errors).length) return validationResponse(res, errors);
 
   try {
@@ -123,8 +182,10 @@ const getMyBusiness = async (req, res) => {
 };
 
 const updateMyBusiness = async (req, res) => {
-  const data = normalizeBusiness(req.body || {});
+  const body = req.body || {};
+  const data = normalizeBusiness(body);
   const errors = validateBusiness(data);
+  Object.assign(errors, validateOptionalFieldTypes(body));
   if (Object.keys(errors).length) return validationResponse(res, errors);
 
   try {

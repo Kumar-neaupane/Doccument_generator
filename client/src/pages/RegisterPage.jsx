@@ -7,6 +7,7 @@ import {
   LockKeyhole,
   Mail,
   MapPin,
+  Phone,
   UserRound,
 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -32,6 +33,10 @@ const initialValues = {
   businessType: '',
   businessAddress: '',
   panNumber: '',
+  businessRegistrationNumber: '',
+  ownerName: '',
+  contactNumber: '',
+  businessEmail: '',
 }
 
 const statusMessages = {
@@ -238,6 +243,19 @@ export default function RegisterPage() {
               required
             />
             <FormField
+              label="Business Registration Number"
+              name="businessRegistrationNumber"
+              value={values.businessRegistrationNumber}
+              onChange={handleChange}
+              onBlur={handleBlur}
+              error={errors.businessRegistrationNumber}
+              touched={touched.businessRegistrationNumber}
+              icon={BadgeCheck}
+              placeholder="Official registration number"
+              autoComplete="off"
+              hint="Optional. You can add this later from your business profile."
+            />
+            <FormField
               label="PAN Number"
               name="panNumber"
               value={values.panNumber}
@@ -250,6 +268,55 @@ export default function RegisterPage() {
               hint={panConfig.hint}
               autoComplete="off"
               required
+            />
+          </div>
+        </section>
+
+        <section className="auth-section">
+          <div className="auth-section__head">
+            <h2>Owner and Contact Information</h2>
+            <p>Optional details used to fill template placeholders.</p>
+          </div>
+
+          <div className="auth-grid">
+            <FormField
+              label="Owner Name"
+              name="ownerName"
+              value={values.ownerName}
+              onChange={handleChange}
+              onBlur={handleBlur}
+              error={errors.ownerName}
+              touched={touched.ownerName}
+              icon={UserRound}
+              placeholder="Business owner's full name"
+              autoComplete="name"
+            />
+            <FormField
+              label="Contact Number"
+              name="contactNumber"
+              value={values.contactNumber}
+              onChange={handleChange}
+              onBlur={handleBlur}
+              error={errors.contactNumber}
+              touched={touched.contactNumber}
+              icon={Phone}
+              placeholder="Business contact number"
+              autoComplete="tel"
+              hint="Include country code if applicable."
+            />
+            <FormField
+              label="Business Email"
+              name="businessEmail"
+              type="email"
+              value={values.businessEmail}
+              onChange={handleChange}
+              onBlur={handleBlur}
+              error={errors.businessEmail}
+              touched={touched.businessEmail}
+              icon={Mail}
+              placeholder="info@company.com"
+              autoComplete="email"
+              full
             />
           </div>
         </section>

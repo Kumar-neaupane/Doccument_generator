@@ -8,6 +8,7 @@ const COOKIE_NAME = authMiddleware.COOKIE_NAME;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PASSWORD_PATTERN = /^(?=.*[A-Za-z])(?=.*\d).{8,}$/;
 const PAN_PATTERN = /^[A-Z0-9]{9,10}$/;
+const CONTACT_PATTERN = /^\+?[0-9][0-9\s().-]{5,19}$/;
 const BUSINESS_TYPES = new Set([
   "Sole Proprietorship",
   "Partnership",
@@ -17,8 +18,25 @@ const BUSINESS_TYPES = new Set([
   "Public Limited Company",
   "Other",
 ]);
+const OPTIONAL_TEXT_FIELDS = {
+  ownerName: "Owner name",
+  businessRegistrationNumber: "Business registration number",
+  contactNumber: "Contact number",
+  businessEmail: "Business email",
+};
 
 const isBlank = (value) => !String(value ?? "").trim();
+
+function optionalText(value) {
+  const text = String(value ?? "").trim();
+  return text || null;
+}
+
+function isValidContactNumber(value) {
+  if (!value) return true;
+  const digits = value.replace(/\D/g, "");
+  return CONTACT_PATTERN.test(value) && digits.length >= 7 && digits.length <= 15;
+}
 
 function serializeUser(user) {
   return {
@@ -60,6 +78,10 @@ function validateRegistration(body) {
   const businessType = String(body.businessType ?? "").trim();
   const businessAddress = String(body.businessAddress ?? "").trim();
   const panNumber = String(body.panNumber ?? "").trim().toUpperCase();
+  const ownerName = optionalText(body.ownerName);
+  const businessRegistrationNumber = optionalText(body.businessRegistrationNumber);
+  const contactNumber = optionalText(body.contactNumber);
+  const businessEmail = optionalText(body.businessEmail)?.toLowerCase() || null;
 
   if (isBlank(fullName)) errors.fullName = "Full name is required.";
   else if (fullName.length < 2) errors.fullName = "Full name must be at least 2 characters.";
@@ -81,6 +103,34 @@ function validateRegistration(body) {
 
   if (isBlank(panNumber)) errors.panNumber = "PAN number is required.";
   else if (!PAN_PATTERN.test(panNumber)) errors.panNumber = "Enter a valid PAN number.";
+
+  if (ownerName && ownerName.length > 150) {
+    errors.ownerName = "Owner name must be 150 characters or fewer.";
+  }
+
+  if (businessRegistrationNumber && businessRegistrationNumber.length > 100) {
+    errors.businessRegistrationNumber =
+      "Business registration number must be 100 characters or fewer.";
+  }
+
+  if (contactNumber && contactNumber.length > 30) {
+    errors.contactNumber = "Contact number must be 30 characters or fewer.";
+  } else if (!isValidContactNumber(contactNumber)) {
+    errors.contactNumber = "Enter a valid contact number (7 to 15 digits).";
+  }
+
+  if (businessEmail && businessEmail.length > 254) {
+    errors.businessEmail = "Business email must be 254 characters or fewer.";
+  } else if (businessEmail && !EMAIL_PATTERN.test(businessEmail)) {
+    errors.businessEmail = "Enter a valid business email address.";
+  }
+
+  for (const [field, label] of Object.entries(OPTIONAL_TEXT_FIELDS)) {
+    const value = body[field];
+    if (value !== undefined && value !== null && typeof value !== "string") {
+      errors[field] = `${label} must be text.`;
+    }
+  }
 
   return errors;
 }
@@ -109,6 +159,10 @@ async function createBusinessRecord(userId, body) {
       businessType: String(body.businessType).trim(),
       businessAddress: String(body.businessAddress).trim(),
       panNumber: String(body.panNumber).trim().toUpperCase(),
+      ownerName: optionalText(body.ownerName),
+      businessRegistrationNumber: optionalText(body.businessRegistrationNumber),
+      contactNumber: optionalText(body.contactNumber),
+      email: optionalText(body.businessEmail)?.toLowerCase() || null,
     }),
   });
 

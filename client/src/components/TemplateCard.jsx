@@ -32,10 +32,15 @@ export default function TemplateCard({ template, isSelected, onSelect }) {
           <span />
           <span />
         </span>
-        <span className="templates-card__format">{template.format || 'PDF'}</span>
+        <span className="templates-card__format">
+          {(template.formats?.length ? template.formats : [template.format || 'PDF']).join(' / ')}
+        </span>
       </div>
 
       <div className="templates-card__body">
+        {template.category ? (
+          <span className="templates-card__category">{template.category}</span>
+        ) : null}
         <h3>{template.name}</h3>
         <p>{template.description}</p>
       </div>

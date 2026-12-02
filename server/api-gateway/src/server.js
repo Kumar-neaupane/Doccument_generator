@@ -15,6 +15,7 @@ const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173";
 const AUTH_SERVICE_URL = process.env.AUTH_SERVICE_URL || "http://localhost:5001";
 const BUSINESS_SERVICE_URL = process.env.BUSINESS_SERVICE_URL || "http://localhost:5002";
 const DOCUMENT_SERVICE_URL = process.env.DOCUMENT_SERVICE_URL || "http://localhost:5003";
+const TEMPLATE_SERVICE_URL = process.env.TEMPLATE_SERVICE_URL || "http://localhost:5004";
 
 const authPaths = new Set([
   "/api/auth/register",
@@ -26,11 +27,15 @@ const businessPaths = new Set(["/api/businesses/me"]);
 const documentPaths = new Set(["/api/documents", "/api/documents/upload"]);
 const documentItemPattern = /^\/api\/documents\/[^/]+$/;
 const documentDownloadPattern = /^\/api\/documents\/[^/]+\/download$/;
+const templatePaths = new Set(["/api/templates"]);
+const templateFieldStatusPattern = /^\/api\/templates\/[^/]+\/field-status$/;
+const templateGenerationPattern = /^\/api\/templates\/[^/]+\/generate$/;
 
 app.use(helmet());
 app.use(cors({
   origin: FRONTEND_URL,
-  credentials: true
+  credentials: true,
+  exposedHeaders: ["Content-Disposition"],
 }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -76,6 +81,21 @@ app.use(createProxyMiddleware({
       documentDownloadPattern.test(pathname)
     );
   },
+}));
+
+app.use(createProxyMiddleware({
+  target: TEMPLATE_SERVICE_URL,
+  changeOrigin: true,
+  cookieDomainRewrite: "",
+  pathFilter: (requestPath) => {
+    const pathname = requestPath.split("?")[0];
+    return (
+      templatePaths.has(pathname) ||
+      templateFieldStatusPattern.test(pathname) ||
+      templateGenerationPattern.test(pathname)
+    );
+  },
+  on: { proxyReq: fixRequestBody },
 }));
 
 app.listen(PORT, () => {

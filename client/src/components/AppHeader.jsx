@@ -22,6 +22,9 @@ export default function AppHeader({
   navTo,
   navLabel,
   navIcon: NavIcon = FileText,
+  secondaryNavTo,
+  secondaryNavLabel,
+  secondaryNavIcon: SecondaryNavIcon = FileText,
   user,
   onLogout,
   isLoggingOut = false,
@@ -49,6 +52,13 @@ export default function AppHeader({
             <NavIcon size={16} aria-hidden="true" />
             {navLabel}
           </Link>
+
+          {secondaryNavTo ? (
+            <Link className="documents-link" to={secondaryNavTo}>
+              <SecondaryNavIcon size={16} aria-hidden="true" />
+              {secondaryNavLabel}
+            </Link>
+          ) : null}
 
           <div className="documents-user">
             <span className="documents-user__avatar">{getInitials(displayName)}</span>

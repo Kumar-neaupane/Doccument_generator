@@ -1,38 +1,5 @@
 import { api } from './api'
 
-export const PREDEFINED_TEMPLATES = [
-  {
-    id: 'business-letterhead',
-    name: 'Business Letterhead',
-    description: 'Formal company letterhead with space for your registered business details.',
-    format: 'DOCX',
-    icon: 'letterhead',
-  },
-  {
-    id: 'business-invoice',
-    name: 'Business Invoice',
-    description: 'Clean invoice layout for billing clients and recording payments.',
-    format: 'PDF',
-    icon: 'invoice',
-  },
-  {
-    id: 'business-profile',
-    name: 'Business Profile',
-    description: 'Professional overview of your company, services and contact details.',
-    format: 'PDF',
-    icon: 'profile',
-  },
-  {
-    id: 'service-agreement',
-    name: 'Service Agreement',
-    description: 'Structured agreement outline for documenting services and terms.',
-    format: 'DOCX',
-    icon: 'agreement',
-  },
-]
-
-const templateIdField = import.meta.env.VITE_TEMPLATE_ID_FIELD || 'templateId'
-
 function readJson(response, fallbackMessage) {
   const contentType = response.headers?.['content-type'] || ''
   if (contentType && !contentType.includes('application/json')) {
@@ -47,6 +14,12 @@ function firstValue(...values) {
   return values.find((value) => value !== undefined && value !== null && value !== '') ?? null
 }
 
+function normalizeFieldList(value) {
+  return Array.isArray(value)
+    ? value.filter((field) => typeof field === 'string' && field.trim()).map(String)
+    : []
+}
+
 export function normalizeTemplate(item) {
   if (!item || typeof item !== 'object') return null
 
@@ -54,12 +27,30 @@ export function normalizeTemplate(item) {
   const name = firstValue(item.name, item.title)
   if (!id || !name) return null
 
+  const businessTypes = Array.isArray(item.businessTypes)
+    ? item.businessTypes.map(String)
+    : []
+  const availableFields = normalizeFieldList(item.availableFields)
+  const requiredFields = normalizeFieldList(item.requiredFields)
+  const defaultFormat = String(firstValue(item.format, item.fileType, item.type) || 'PDF')
+    .trim()
+    .toUpperCase()
+  const formats = normalizeFieldList(item.formats)
+    .map((format) => format.trim().toUpperCase())
+    .filter((format) => format === 'PDF' || format === 'DOCX')
+
   return {
     id: String(id),
     name: String(name),
     description: firstValue(item.description, item.shortDescription) || '',
-    format: firstValue(item.format, item.fileType, item.type) || 'PDF',
+    category: firstValue(item.category, item.categoryName) || '',
+    businessTypes,
+    format: defaultFormat,
+    formats: formats.length ? [...new Set(formats)] : [defaultFormat],
+    generationSupported: item.generationSupported === true,
     icon: firstValue(item.icon, item.iconKey) || '',
+    availableFields,
+    requiredFields,
   }
 }
 
@@ -68,20 +59,14 @@ export function normalizeTemplates(data) {
     ? data
     : firstValue(data?.templates, data?.items, data?.data?.templates, data?.data?.items) || []
 
-  const fromBackend = (Array.isArray(list) ? list : []).map(normalizeTemplate).filter(Boolean)
-  const merged = PREDEFINED_TEMPLATES.map((fallback) => {
-    const match = fromBackend.find(
-      (item) =>
-        item.id === fallback.id || item.name.toLowerCase() === fallback.name.toLowerCase(),
-    )
-    return match ? { ...fallback, ...match, icon: match.icon || fallback.icon } : fallback
-  })
-
-  fromBackend.forEach((item) => {
-    if (!merged.some((template) => template.id === item.id)) merged.push(item)
-  })
-
-  return merged
+  const seen = new Set()
+  return (Array.isArray(list) ? list : [])
+    .map(normalizeTemplate)
+    .filter((template) => {
+      if (!template || seen.has(template.id)) return false
+      seen.add(template.id)
+      return true
+    })
 }
 
 export function normalizeGeneratedDocument(item) {
@@ -144,6 +129,32 @@ function triggerDownload(href, filename) {
   link.remove()
 }
 
+function getGeneratedFilename(contentDisposition, templateId, format) {
+  const encoded = String(contentDisposition || '').match(/filename\*=UTF-8''([^;]+)/i)
+  const standard = String(contentDisposition || '').match(/filename="?([^";]+)"?/i)
+  let filename = standard?.[1] || ''
+
+  if (encoded) {
+    try {
+      filename = decodeURIComponent(encoded[1])
+    } catch {
+      filename = ''
+    }
+  }
+
+  const safeFilename = filename
+    .split(/[\\/]/)
+    .pop()
+    .replace(/[^A-Za-z0-9._-]/g, '-')
+    .replace(/^\.+/, '')
+  return safeFilename || `securebiz-${templateId}.${format.toLowerCase()}`
+}
+
+const generatedContentTypes = {
+  PDF: 'application/pdf',
+  DOCX: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+}
+
 const downloadableMimeTypes = new Set([
   'application/pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -186,16 +197,72 @@ async function saveDownloadResponse(blob, fallbackName) {
 }
 
 export const templateService = {
-  listTemplates() {
+  listTemplates(params = {}) {
+    const query = {}
+
+    if (params.businessType) query.businessType = params.businessType
+    if (params.category) query.category = params.category
+
     return api
-      .get('/api/templates')
+      .get('/api/templates', { params: query })
       .then((response) => readJson(response, 'Template catalog response was invalid.'))
   },
 
-  generate(templateId) {
+  getFieldStatus(templateId) {
     return api
-      .post('/api/templates/generate', { [templateIdField]: templateId })
-      .then((response) => readJson(response, 'Generation response was invalid.'))
+      .get(`/api/templates/${encodeURIComponent(String(templateId))}/field-status`)
+      .then((response) => readJson(response, 'Template field status response was invalid.'))
+  },
+
+  async generate(templateId, format) {
+    const normalizedFormat = String(format || '').trim().toUpperCase()
+    const contentType = generatedContentTypes[normalizedFormat]
+    if (!contentType) throw new Error('Select PDF or DOCX as the document format.')
+
+    let response
+    try {
+      response = await api.post(
+        `/api/templates/${encodeURIComponent(String(templateId))}/generate`,
+        { format: normalizedFormat },
+        {
+          responseType: 'blob',
+          headers: { Accept: Object.values(generatedContentTypes).join(', ') },
+        },
+      )
+    } catch (error) {
+      const body = error?.response?.data
+      if (body && typeof body.text === 'function') {
+        const text = await body.text()
+        try {
+          error.response.data = JSON.parse(text)
+        } catch {
+          error.response.data = {
+            message: 'Document generation failed with an invalid server response.',
+          }
+        }
+      }
+      throw error
+    }
+
+    const blob = response.data
+    if (!blob || typeof blob.size !== 'number' || blob.size === 0) {
+      throw new Error('The generated document was empty.')
+    }
+
+    const actualContentType = String(blob.type || '').split(';')[0].trim().toLowerCase()
+    if (actualContentType !== contentType) {
+      throw new Error('The generated document format did not match the requested format.')
+    }
+
+    return {
+      blob,
+      filename: getGeneratedFilename(
+        response.headers?.['content-disposition'],
+        String(templateId),
+        normalizedFormat,
+      ),
+      format: normalizedFormat,
+    }
   },
 
   listGenerated() {

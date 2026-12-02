@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { FileText, LayoutTemplate, LoaderCircle, X } from 'lucide-react'
+import { FileText, LayoutTemplate, LoaderCircle, UserRound, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import AppHeader from '../components/AppHeader'
 import BusinessInfoCard from '../components/BusinessInfoCard'
@@ -267,6 +267,9 @@ export default function DocumentsPage() {
         navTo="/templates"
         navLabel="Templates"
         navIcon={LayoutTemplate}
+        secondaryNavTo="/profile"
+        secondaryNavLabel="Business Profile"
+        secondaryNavIcon={UserRound}
         user={user}
         onLogout={handleLogout}
         isLoggingOut={isLoggingOut}
