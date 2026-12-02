@@ -1,0 +1,74 @@
+const path = require("path");
+
+require("dotenv").config({ path: path.join(__dirname, "../.env") });
+
+const express = require("express");
+const cors = require("cors");
+const helmet = require("helmet");
+const morgan = require("morgan");
+const rateLimit = require("express-rate-limit");
+const { createProxyMiddleware, fixRequestBody } = require("http-proxy-middleware");
+
+const app = express();
+const PORT = process.env.PORT || 5000;
+const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173";
+const AUTH_SERVICE_URL = process.env.AUTH_SERVICE_URL || "http://localhost:5001";
+const BUSINESS_SERVICE_URL = process.env.BUSINESS_SERVICE_URL || "http://localhost:5002";
+const DOCUMENT_SERVICE_URL = process.env.DOCUMENT_SERVICE_URL || "http://localhost:5003";
+
+const authPaths = new Set([
+  "/api/auth/register",
+  "/api/auth/login",
+  "/api/auth/me",
+  "/api/auth/logout",
+]);
+const businessPaths = new Set(["/api/businesses/me"]);
+const documentPaths = new Set(["/api/documents/upload"]);
+
+app.use(helmet());
+app.use(cors({
+  origin: FRONTEND_URL,
+  credentials: true
+}));
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+app.use(morgan("dev"));
+app.use(rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 100
+}));
+
+app.get("/health", (req, res) => {
+  res.status(200).json({
+    success: true,
+    service: "API Gateway",
+    message: "Service is running"
+  });
+});
+
+app.use(createProxyMiddleware({
+  target: AUTH_SERVICE_URL,
+  changeOrigin: true,
+  cookieDomainRewrite: "",
+  pathFilter: (requestPath) => authPaths.has(requestPath.split("?")[0]),
+  on: { proxyReq: fixRequestBody },
+}));
+
+app.use(createProxyMiddleware({
+  target: BUSINESS_SERVICE_URL,
+  changeOrigin: true,
+  cookieDomainRewrite: "",
+  pathFilter: (requestPath) => businessPaths.has(requestPath.split("?")[0]),
+  on: { proxyReq: fixRequestBody },
+}));
+
+app.use(createProxyMiddleware({
+  target: DOCUMENT_SERVICE_URL,
+  changeOrigin: true,
+  cookieDomainRewrite: "",
+  pathFilter: (requestPath) => documentPaths.has(requestPath.split("?")[0]),
+}));
+
+app.listen(PORT, () => {
+  console.log(`API Gateway listening on port ${PORT}`);
+});

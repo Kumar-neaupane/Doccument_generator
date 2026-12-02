@@ -1,0 +1,31 @@
+services:
+  localstack:
+    # Official LocalStack persistence requires a paid plan (Base+).
+    # Hobby/freemium activates the emulator but does not save/restore state.
+    # localstack-persist adds free on-disk S3 persistence for local development.
+    image: gresau/localstack-persist:4
+    container_name: securebiz-localstack
+    ports:
+      - "127.0.0.1:4566:4566"
+    environment:
+      - SERVICES=s3
+      - PERSIST_DEFAULT=0
+      - PERSIST_S3=1
+      - PERSIST_FREQUENCY=5
+    volumes:
+      # Persist S3 state on the host (survives container and Docker Desktop restarts).
+      # Existing ./localstack-data/* from the previous LocalStack Pro setup is left untouched.
+      - ./localstack-data/persisted:/persisted-data
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "curl",
+          "-f",
+          "http://localhost:4566/_localstack/health",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
