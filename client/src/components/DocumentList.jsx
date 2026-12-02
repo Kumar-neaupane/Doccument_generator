@@ -1,4 +1,5 @@
-import { Download, Inbox, LoaderCircle, Trash2 } from 'lucide-react'
+import { AlertCircle, Download, Inbox, LoaderCircle, Trash2 } from 'lucide-react'
+import { formatBytes } from '../services/documentService'
 
 function formatDate(value) {
   if (!value) return '—'
@@ -17,12 +18,40 @@ function statusClass(status) {
     .replace(/[^a-z0-9]+/g, '-')
 }
 
-export default function DocumentList({ documents, loading, deletingId, onDownload, onDelete }) {
+export default function DocumentList({
+  documents,
+  loading,
+  error,
+  downloadingId,
+  deletingId,
+  onDownload,
+  onDelete,
+  onRetry,
+}) {
   if (loading) {
     return (
       <div className="documents-card documents-list-state" role="status">
         <LoaderCircle size={20} aria-hidden="true" />
         Loading documents…
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="documents-card documents-list-state documents-list-state--error" role="alert">
+        <AlertCircle size={28} aria-hidden="true" />
+        <h3>Documents could not be loaded</h3>
+        <p>{error}</p>
+        {onRetry ? (
+          <button
+            type="button"
+            className="auth-button documents-list-state__retry"
+            onClick={onRetry}
+          >
+            Try again
+          </button>
+        ) : null}
       </div>
     )
   }
@@ -45,6 +74,7 @@ export default function DocumentList({ documents, loading, deletingId, onDownloa
             <tr>
               <th scope="col">Document Name</th>
               <th scope="col">File Type</th>
+              <th scope="col">File Size</th>
               <th scope="col">Upload Date</th>
               <th scope="col">Status</th>
               <th scope="col" className="documents-table__actions-head">
@@ -59,6 +89,9 @@ export default function DocumentList({ documents, loading, deletingId, onDownloa
                   <span className="documents-table__name">{document.name}</span>
                 </td>
                 <td data-label="File Type">{document.type}</td>
+                <td data-label="File Size">
+                  {document.size ? formatBytes(document.size) : '—'}
+                </td>
                 <td data-label="Upload Date">{formatDate(document.uploadedAt)}</td>
                 <td data-label="Status">
                   <span className={`documents-status documents-status--${statusClass(document.status)}`}>
@@ -69,22 +102,39 @@ export default function DocumentList({ documents, loading, deletingId, onDownloa
                   <div className="documents-table__actions">
                     <button
                       type="button"
-                      className="documents-icon-button"
+                      className={`documents-icon-button${
+                        downloadingId === document.id
+                          ? ' documents-icon-button--loading'
+                          : ''
+                      }`}
                       onClick={() => onDownload(document)}
+                      disabled={downloadingId === document.id}
                       aria-label={`Download ${document.name}`}
-                      title="Download"
+                      title={downloadingId === document.id ? 'Downloading…' : 'Download'}
                     >
-                      <Download size={17} aria-hidden="true" />
+                      {downloadingId === document.id ? (
+                        <LoaderCircle size={17} aria-hidden="true" />
+                      ) : (
+                        <Download size={17} aria-hidden="true" />
+                      )}
                     </button>
                     <button
                       type="button"
-                      className="documents-icon-button documents-icon-button--danger"
+                      className={`documents-icon-button documents-icon-button--danger${
+                        deletingId === document.id
+                          ? ' documents-icon-button--loading'
+                          : ''
+                      }`}
                       onClick={() => onDelete(document)}
-                      disabled={deletingId === document.id}
+                      disabled={Boolean(deletingId)}
                       aria-label={`Delete ${document.name}`}
-                      title="Delete"
+                      title={deletingId === document.id ? 'Deleting…' : 'Delete'}
                     >
-                      <Trash2 size={17} aria-hidden="true" />
+                      {deletingId === document.id ? (
+                        <LoaderCircle size={17} aria-hidden="true" />
+                      ) : (
+                        <Trash2 size={17} aria-hidden="true" />
+                      )}
                     </button>
                   </div>
                 </td>

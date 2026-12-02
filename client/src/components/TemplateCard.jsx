@@ -1,10 +1,10 @@
 import {
   Building2,
+  Check,
   ClipboardList,
   Contact,
   FileCheck2,
   FileText,
-  LoaderCircle,
   ReceiptText,
 } from 'lucide-react'
 
@@ -17,31 +17,44 @@ const templateIcons = {
   employee: Contact,
 }
 
-export default function TemplateCard({ template, isGenerating, disabled, onGenerate }) {
+export default function TemplateCard({ template, isSelected, onSelect }) {
   const Icon = templateIcons[template.icon] || FileText
 
   return (
-    <article className="templates-card">
-      <span className="templates-card__icon">
-        <Icon size={21} aria-hidden="true" />
-      </span>
+    <article className={`templates-card${isSelected ? ' templates-card--selected' : ''}`}>
+      <div className="templates-card__preview" aria-hidden="true">
+        <span className="templates-card__preview-mark">
+          <Icon size={20} />
+        </span>
+        <span className="templates-card__preview-lines">
+          <span />
+          <span />
+          <span />
+          <span />
+        </span>
+        <span className="templates-card__format">{template.format || 'PDF'}</span>
+      </div>
 
-      <h3>{template.name}</h3>
-      <p>{template.description || 'Generate a document using your registered business details.'}</p>
+      <div className="templates-card__body">
+        <h3>{template.name}</h3>
+        <p>{template.description}</p>
+      </div>
 
       <button
         type="button"
-        className="auth-button templates-card__button"
-        onClick={() => onGenerate(template)}
-        disabled={disabled}
+        className={`auth-button templates-card__button${
+          isSelected ? ' templates-card__button--selected' : ' auth-button--secondary'
+        }`}
+        onClick={() => onSelect(template)}
+        aria-pressed={isSelected}
       >
-        {isGenerating ? (
+        {isSelected ? (
           <>
-            <LoaderCircle size={17} aria-hidden="true" />
-            Generating…
+            <Check size={17} aria-hidden="true" />
+            Selected
           </>
         ) : (
-          'Generate'
+          'Select'
         )}
       </button>
     </article>

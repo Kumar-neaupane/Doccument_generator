@@ -1,9 +1,40 @@
 const path = require("path");
 const { randomUUID } = require("crypto");
-const { DeleteObjectCommand, PutObjectCommand } = require("@aws-sdk/client-s3");
+const mongoose = require("mongoose");
+const { DeleteObjectCommand, GetObjectCommand, PutObjectCommand } = require("@aws-sdk/client-s3");
+const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
 
 const Document = require("../models/Document");
 const { bucket, s3Client } = require("../config/s3");
+
+const DEFAULT_PAGE = 1;
+const DEFAULT_LIMIT = 10;
+const MAX_LIMIT = 100;
+const DEFAULT_DOWNLOAD_URL_EXPIRY_SECONDS = 300;
+const configuredDownloadExpiry = Number.parseInt(process.env.DOWNLOAD_URL_EXPIRY_SECONDS, 10);
+const DOWNLOAD_URL_EXPIRY_SECONDS =
+  Number.isInteger(configuredDownloadExpiry) && configuredDownloadExpiry > 0
+    ? configuredDownloadExpiry
+    : DEFAULT_DOWNLOAD_URL_EXPIRY_SECONDS;
+
+function buildContentDisposition(fileName) {
+  const name = String(fileName || "download");
+  const fallback = name.replace(/[^\x20-\x7E]/g, "_").replace(/["\\]/g, "_");
+  const encoded = encodeURIComponent(name).replace(
+    /['()*]/g,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+}
+
+function parsePositiveInteger(value, fallback) {
+  if (value === undefined || value === "") return fallback;
+  if (!/^\d+$/.test(String(value))) return null;
+
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
 
 function serializeDocument(document) {
   return {
@@ -30,6 +61,172 @@ async function removeUploadedObject(objectKey) {
     );
   }
 }
+
+const listDocuments = async (req, res) => {
+  const page = parsePositiveInteger(req.query.page, DEFAULT_PAGE);
+  const limit = parsePositiveInteger(req.query.limit, DEFAULT_LIMIT);
+
+  if (page === null || limit === null) {
+    return res.status(400).json({
+      success: false,
+      message: "Page and limit must be positive integers.",
+    });
+  }
+
+  if (limit > MAX_LIMIT) {
+    return res.status(400).json({
+      success: false,
+      message: `Limit cannot be greater than ${MAX_LIMIT}.`,
+    });
+  }
+
+  const filter = { userId: req.user.id };
+
+  try {
+    const [documents, total] = await Promise.all([
+      Document.find(filter)
+        .sort({ createdAt: -1, _id: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit),
+      Document.countDocuments(filter),
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      documents: documents.map(serializeDocument),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    });
+  } catch (error) {
+    console.error("Document listing failed:", error.name || error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Documents could not be loaded.",
+    });
+  }
+};
+
+const downloadDocument = async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(404).json({ success: false, message: "Document not found." });
+  }
+
+  let document;
+
+  try {
+    document = await Document.findOne({
+      _id: req.params.id,
+      userId: req.user.id,
+    });
+  } catch (error) {
+    console.error("Document lookup failed:", error.name || error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "The document could not be loaded.",
+    });
+  }
+
+  if (!document) {
+    return res.status(404).json({ success: false, message: "Document not found." });
+  }
+
+  try {
+    const downloadUrl = await getSignedUrl(
+      s3Client,
+      new GetObjectCommand({
+        Bucket: document.bucket,
+        Key: document.objectKey,
+        ResponseContentType: document.mimeType,
+        ResponseContentDisposition: buildContentDisposition(document.originalName),
+      }),
+      { expiresIn: DOWNLOAD_URL_EXPIRY_SECONDS },
+    );
+
+    return res.status(200).json({
+      success: true,
+      documentId: document._id.toString(),
+      fileName: document.originalName,
+      mimeType: document.mimeType,
+      downloadUrl,
+      expiresIn: DOWNLOAD_URL_EXPIRY_SECONDS,
+    });
+  } catch (error) {
+    console.error("Download URL generation failed:", error.name || error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "A download link could not be generated.",
+    });
+  }
+};
+
+const deleteDocument = async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(404).json({ success: false, message: "Document not found." });
+  }
+
+  let document;
+
+  try {
+    document = await Document.findOne({
+      _id: req.params.id,
+      userId: req.user.id,
+    });
+  } catch (error) {
+    console.error("Document lookup failed:", error.name || error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "The document could not be loaded.",
+    });
+  }
+
+  if (!document) {
+    return res.status(404).json({ success: false, message: "Document not found." });
+  }
+
+  try {
+    await s3Client.send(
+      new DeleteObjectCommand({
+        Bucket: document.bucket,
+        Key: document.objectKey,
+      }),
+    );
+  } catch (error) {
+    console.error("S3 deletion failed:", error.name || error.message);
+
+    return res.status(502).json({
+      success: false,
+      message: "The document could not be deleted from storage.",
+    });
+  }
+
+  try {
+    await Document.deleteOne({
+      _id: document._id,
+      userId: req.user.id,
+    });
+  } catch (error) {
+    console.error("Document metadata deletion failed:", error.name || error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "The file was removed from storage, but its metadata could not be deleted.",
+    });
+  }
+
+  return res.status(200).json({
+    success: true,
+    message: "Document deleted successfully.",
+    documentId: document._id.toString(),
+  });
+};
 
 const uploadDocument = async (req, res) => {
   if (!req.file) {
@@ -89,4 +286,4 @@ const uploadDocument = async (req, res) => {
   }
 };
 
-module.exports = { uploadDocument };
+module.exports = { deleteDocument, downloadDocument, listDocuments, uploadDocument };

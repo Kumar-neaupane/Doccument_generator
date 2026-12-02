@@ -2,40 +2,32 @@ import { api } from './api'
 
 export const PREDEFINED_TEMPLATES = [
   {
-    id: 'business-profile',
-    name: 'Business Profile',
-    description: 'A professional overview of the registered business.',
-    icon: 'profile',
-  },
-  {
     id: 'business-letterhead',
     name: 'Business Letterhead',
-    description: 'Official business letterhead with business details.',
+    description: 'Formal company letterhead with space for your registered business details.',
+    format: 'DOCX',
     icon: 'letterhead',
   },
   {
-    id: 'invoice-template',
-    name: 'Invoice Template',
-    description: 'Basic invoice layout with business information.',
+    id: 'business-invoice',
+    name: 'Business Invoice',
+    description: 'Clean invoice layout for billing clients and recording payments.',
+    format: 'PDF',
     icon: 'invoice',
   },
   {
-    id: 'business-proposal',
-    name: 'Business Proposal',
-    description: 'A professional proposal template.',
-    icon: 'proposal',
+    id: 'business-profile',
+    name: 'Business Profile',
+    description: 'Professional overview of your company, services and contact details.',
+    format: 'PDF',
+    icon: 'profile',
   },
   {
     id: 'service-agreement',
     name: 'Service Agreement',
-    description: 'A basic service agreement template.',
+    description: 'Structured agreement outline for documenting services and terms.',
+    format: 'DOCX',
     icon: 'agreement',
-  },
-  {
-    id: 'employee-information-form',
-    name: 'Employee Information Form',
-    description: 'A form containing business and employee information fields.',
-    icon: 'employee',
   },
 ]
 
@@ -66,6 +58,7 @@ export function normalizeTemplate(item) {
     id: String(id),
     name: String(name),
     description: firstValue(item.description, item.shortDescription) || '',
+    format: firstValue(item.format, item.fileType, item.type) || 'PDF',
     icon: firstValue(item.icon, item.iconKey) || '',
   }
 }

@@ -23,7 +23,9 @@ const authPaths = new Set([
   "/api/auth/logout",
 ]);
 const businessPaths = new Set(["/api/businesses/me"]);
-const documentPaths = new Set(["/api/documents/upload"]);
+const documentPaths = new Set(["/api/documents", "/api/documents/upload"]);
+const documentItemPattern = /^\/api\/documents\/[^/]+$/;
+const documentDownloadPattern = /^\/api\/documents\/[^/]+\/download$/;
 
 app.use(helmet());
 app.use(cors({
@@ -66,7 +68,14 @@ app.use(createProxyMiddleware({
   target: DOCUMENT_SERVICE_URL,
   changeOrigin: true,
   cookieDomainRewrite: "",
-  pathFilter: (requestPath) => documentPaths.has(requestPath.split("?")[0]),
+  pathFilter: (requestPath) => {
+    const pathname = requestPath.split("?")[0];
+    return (
+      documentPaths.has(pathname) ||
+      documentItemPattern.test(pathname) ||
+      documentDownloadPattern.test(pathname)
+    );
+  },
 }));
 
 app.listen(PORT, () => {

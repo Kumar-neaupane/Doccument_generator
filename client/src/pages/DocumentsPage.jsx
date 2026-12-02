@@ -53,7 +53,10 @@ export default function DocumentsPage() {
   const uploadingRef = useRef(false)
   const fileInputRef = useRef(null)
   const [uploadProgress, setUploadProgress] = useState(0)
+  const [downloadingId, setDownloadingId] = useState(null)
   const [deletingId, setDeletingId] = useState(null)
+  const [documentsError, setDocumentsError] = useState(null)
+  const deletingRef = useRef(false)
   const [isLoggingOut, setIsLoggingOut] = useState(false)
 
   useEffect(() => {
@@ -92,14 +95,16 @@ export default function DocumentsPage() {
     async function loadDocuments() {
       try {
         const data = await documentService.list()
-        if (active) setDocuments(normalizeDocuments(data))
+        if (active) {
+          setDocuments(normalizeDocuments(data))
+          setDocumentsError(null)
+        }
       } catch (error) {
         if (active) {
+          const message = getApiErrorMessage(error, 'We could not load your documents.')
           setDocuments([])
-          setNotice({
-            type: 'error',
-            message: getApiErrorMessage(error, 'We could not load your documents.'),
-          })
+          setDocumentsError(message)
+          setNotice({ type: 'error', message })
         }
       } finally {
         if (active) setIsLoadingDocuments(false)
@@ -163,13 +168,11 @@ export default function DocumentsPage() {
           uploaded,
           ...current.filter((item) => String(item.id) !== String(uploaded.id)),
         ])
-      } else {
-        try {
-          const refreshed = await documentService.list()
-          setDocuments(normalizeDocuments(refreshed))
-        } catch {
-          setDocuments((current) => current)
-        }
+      }
+
+      const refreshed = await documentService.list().catch(() => null)
+      if (refreshed) {
+        setDocuments(normalizeDocuments(refreshed))
       }
 
       setUploadProgress(100)
@@ -187,6 +190,9 @@ export default function DocumentsPage() {
   }
 
   const handleDownload = async (document) => {
+    if (downloadingId) return
+
+    setDownloadingId(document.id)
     setNotice(null)
     try {
       await documentService.download(document)
@@ -195,12 +201,34 @@ export default function DocumentsPage() {
         type: 'error',
         message: getApiErrorMessage(error, 'Download failed. Please try again.'),
       })
+    } finally {
+      setDownloadingId(null)
+    }
+  }
+
+  const handleRetryDocuments = async () => {
+    setIsLoadingDocuments(true)
+    setDocumentsError(null)
+    setNotice(null)
+
+    try {
+      const data = await documentService.list()
+      setDocuments(normalizeDocuments(data))
+    } catch (error) {
+      const message = getApiErrorMessage(error, 'We could not load your documents.')
+      setDocuments([])
+      setDocumentsError(message)
+      setNotice({ type: 'error', message })
+    } finally {
+      setIsLoadingDocuments(false)
     }
   }
 
   const handleDelete = async (document) => {
+    if (deletingRef.current) return
     if (!window.confirm(`Delete "${document.name}"?`)) return
 
+    deletingRef.current = true
     setDeletingId(document.id)
     setNotice(null)
     try {
@@ -215,6 +243,7 @@ export default function DocumentsPage() {
         message: getApiErrorMessage(error, 'Delete failed. Please try again.'),
       })
     } finally {
+      deletingRef.current = false
       setDeletingId(null)
     }
   }
@@ -233,8 +262,8 @@ export default function DocumentsPage() {
   return (
     <div className="documents-page">
       <AppHeader
-        title="Business Document Upload"
-        subtitle="Manage source documents for generation."
+        title="Documents"
+        subtitle="Upload and manage your business documents."
         navTo="/templates"
         navLabel="Templates"
         navIcon={LayoutTemplate}
@@ -247,14 +276,6 @@ export default function DocumentsPage() {
         <div className="documents-notice">
           <Notification type={notice?.type} message={notice?.message} onClose={() => setNotice(null)} />
         </div>
-
-        <section className="documents-section">
-          <div className="documents-section__head">
-            <h2>Business Information</h2>
-            <p>Details associated with your organization.</p>
-          </div>
-          <BusinessInfoCard business={business} loading={isLoadingBusiness} />
-        </section>
 
         <section className="documents-section">
           <div className="documents-section__head">
@@ -361,10 +382,21 @@ export default function DocumentsPage() {
           <DocumentList
             documents={documents}
             loading={isLoadingDocuments}
+            error={documentsError}
+            downloadingId={downloadingId}
             deletingId={deletingId}
             onDownload={handleDownload}
             onDelete={handleDelete}
+            onRetry={handleRetryDocuments}
           />
+        </section>
+
+        <section className="documents-section">
+          <div className="documents-section__head">
+            <h2>Business Information</h2>
+            <p>Details associated with your organization.</p>
+          </div>
+          <BusinessInfoCard business={business} loading={isLoadingBusiness} />
         </section>
       </main>
     </div>

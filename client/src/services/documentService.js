@@ -129,49 +129,10 @@ function triggerDownload(href, filename) {
   link.remove()
 }
 
-const downloadableMimeTypes = new Set([
-  ...Object.values(ALLOWED_MIME_TYPES),
-  'application/octet-stream',
-  'binary/octet-stream',
-])
-
-async function saveDownloadResponse(blob, fallbackName) {
-  if (!blob || !blob.size) {
-    throw new Error('The download response was empty.')
-  }
-
-  const contentType = String(blob.type || '').toLowerCase()
-
-  if (contentType.includes('application/json')) {
-    let data
-    try {
-      data = JSON.parse(await blob.text())
-    } catch {
-      throw new Error('The download response was invalid.')
-    }
-
-    const url = firstValue(data?.downloadUrl, data?.url, data?.fileUrl)
-    if (!url || typeof url !== 'string') {
-      throw new Error('The server did not provide a download link.')
-    }
-
-    triggerDownload(url, firstValue(data?.fileName, data?.name) || fallbackName)
-    return
-  }
-
-  if (contentType && !downloadableMimeTypes.has(contentType)) {
-    throw new Error('The download response was invalid.')
-  }
-
-  const objectUrl = URL.createObjectURL(blob)
-  triggerDownload(objectUrl, fallbackName)
-  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
-}
-
 export const documentService = {
-  list() {
+  list({ page = 1, limit = 10 } = {}) {
     return api
-      .get('/api/documents')
+      .get('/api/documents', { params: { page, limit } })
       .then((response) => readJson(response, 'Document list response was invalid.'))
   },
 
@@ -192,15 +153,16 @@ export const documentService = {
   },
 
   async download(document) {
-    if (document.downloadUrl) {
-      triggerDownload(document.downloadUrl, document.name)
-      return
+    const data = await api
+      .get(`/api/documents/${encodeURIComponent(String(document.id))}/download`)
+      .then((response) => readJson(response, 'Download response was invalid.'))
+
+    const url = firstValue(data?.downloadUrl, data?.url, data?.fileUrl)
+    if (!url || typeof url !== 'string') {
+      throw new Error('The server did not provide a download link.')
     }
 
-    const response = await api.get(`/api/documents/${encodeURIComponent(document.id)}`, {
-      responseType: 'blob',
-    })
-    await saveDownloadResponse(response.data, document.name)
+    triggerDownload(url, firstValue(data?.fileName, data?.name) || document.name)
   },
 
   remove(id) {
