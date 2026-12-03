@@ -53,6 +53,43 @@ function getLetterheadContent(template, mappedData) {
   };
 }
 
+function writeCenteredDetail(pdf, label, value, left, width) {
+  const labelText = `${label}: `;
+  const valueText = String(value);
+  const fontSize = 9;
+  const lineHeight = 13;
+
+  pdf.font("Helvetica-Bold").fontSize(fontSize);
+  const labelWidth = pdf.widthOfString(labelText);
+  pdf.font("Helvetica").fontSize(fontSize);
+  const valueWidth = pdf.widthOfString(valueText);
+  const y = pdf.y;
+
+  if (labelWidth + valueWidth <= width) {
+    const startX = left + (width - labelWidth - valueWidth) / 2;
+    pdf
+      .font("Helvetica-Bold")
+      .fontSize(fontSize)
+      .fillColor("#334155")
+      .text(labelText, startX, y, { lineBreak: false });
+    pdf
+      .font("Helvetica")
+      .fontSize(fontSize)
+      .fillColor("#334155")
+      .text(valueText, startX + labelWidth, y, { lineBreak: false });
+    pdf.x = left;
+    pdf.y = y + lineHeight;
+    return;
+  }
+
+  pdf
+    .font("Helvetica")
+    .fontSize(fontSize)
+    .fillColor("#334155")
+    .text(`${labelText}${valueText}`, left, y, { width, align: "center" });
+  pdf.moveDown(0.15);
+}
+
 function renderPdf(content) {
   return new Promise((resolve, reject) => {
     const pdf = new PDFDocument({
@@ -78,19 +115,10 @@ function renderPdf(content) {
         .fontSize(22)
         .fillColor("#142d4e")
         .text(content.businessName, left, pdf.y, { width, align: "center" });
-      pdf.moveDown(0.45);
+      pdf.moveDown(0.7);
 
       for (const detail of content.details) {
-        pdf
-          .font("Helvetica-Bold")
-          .fontSize(9)
-          .fillColor("#334155")
-          .text(`${detail.label}: `, { continued: true, align: "center" });
-        pdf
-          .font("Helvetica")
-          .fontSize(9)
-          .fillColor("#334155")
-          .text(detail.value, { align: "center", width });
+        writeCenteredDetail(pdf, detail.label, detail.value, left, width);
       }
 
       pdf.moveDown(0.6);
