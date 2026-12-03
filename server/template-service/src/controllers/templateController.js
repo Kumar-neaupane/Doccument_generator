@@ -18,6 +18,7 @@ const {
   getSupportedFormats,
 } = require("../services/documentGenerationService");
 const generatedDocumentStorage = require("../services/generatedDocumentStorage");
+const emailNotificationService = require("../services/emailNotificationService");
 
 const BUSINESS_SERVICE_URL =
   process.env.BUSINESS_SERVICE_URL || "http://localhost:5002";
@@ -419,6 +420,26 @@ async function generateTemplate(req, res) {
       code: "DOCUMENT_SAVE_FAILED",
       message: "The generated document could not be saved.",
     });
+  }
+
+  try {
+    const notification = await emailNotificationService.sendGeneratedDocumentEmail({
+      to: req.user?.email,
+      userName: req.user?.fullName,
+      fileName: document.fileName,
+      format: document.format,
+      templateName: document.templateName,
+      generatedAt: document.createdAt,
+    });
+
+    if (notification?.sent) {
+      console.log("Generated document notification sent.");
+    }
+  } catch (error) {
+    console.error(
+      "Generated document notification failed:",
+      typeof error?.name === "string" ? error.name : "UnknownError",
+    );
   }
 
   res.setHeader("Cache-Control", "private, no-store");

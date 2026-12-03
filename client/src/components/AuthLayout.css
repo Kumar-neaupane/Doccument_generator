@@ -461,7 +461,7 @@ select.auth-input {
 .auth-login-meta {
   display: flex;
   justify-content: flex-end;
-  margin: -6px 0 20px;
+  margin: 10px 0 20px;
 }
 
 .auth-text-link {

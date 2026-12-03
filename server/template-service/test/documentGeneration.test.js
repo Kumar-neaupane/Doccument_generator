@@ -19,6 +19,7 @@ const {
   listTemplates,
 } = require("../src/controllers/templateController");
 const generatedDocumentStorage = require("../src/services/generatedDocumentStorage");
+const emailNotificationService = require("../src/services/emailNotificationService");
 
 const businessProfile = {
   businessName: "Example Profile Co",
@@ -73,11 +74,8 @@ function setBusinessProfileFetch(profile, status = 200) {
   };
 }
 
-async function callGeneration(
-  templateId,
-  body = {},
-  profile = businessProfile,
-  persistDocument = async (data) => ({
+async function defaultPersistDocument(data) {
+  return {
     _id: "507f1f77bcf86cd799439011",
     templateId: data.templateId,
     templateName: data.templateName,
@@ -86,26 +84,48 @@ async function callGeneration(
     mimeType: data.mimeType,
     size: data.file.length,
     createdAt: new Date("2025-01-01T00:00:00.000Z"),
-  }),
+  };
+}
+
+async function callGeneration(
+  templateId,
+  body = {},
+  profile = businessProfile,
+  persistDocument = defaultPersistDocument,
+  emailHandler = async () => ({ sent: true }),
 ) {
   const restoreFetch = setBusinessProfileFetch(profile);
   const response = makeResponse();
   const previousPersist = generatedDocumentStorage.persistGeneratedDocument;
+  const previousSend = emailNotificationService.sendGeneratedDocumentEmail;
+  const emails = [];
+
   generatedDocumentStorage.persistGeneratedDocument = persistDocument;
+  emailNotificationService.sendGeneratedDocumentEmail = async (data) => {
+    emails.push(data);
+    return emailHandler(data);
+  };
+
   try {
     await generateTemplate(
       {
         params: { templateId },
         headers: { cookie: "token=test-session" },
         body,
-        user: { id: "507f1f77bcf86cd799439011" },
+        user: {
+          id: "507f1f77bcf86cd799439011",
+          email: "registered-user@example.com",
+          fullName: "Registered User",
+        },
       },
       response,
     );
+    response.emails = emails;
     return response;
   } finally {
     restoreFetch();
     generatedDocumentStorage.persistGeneratedDocument = previousPersist;
+    emailNotificationService.sendGeneratedDocumentEmail = previousSend;
   }
 }
 
@@ -208,6 +228,94 @@ test("returns saved document metadata without exposing storage details", async (
   assert.equal("bucket" in response.body.document, false);
   assert.equal("objectKey" in response.body.document, false);
   assert.equal("url" in response.body.document, false);
+});
+
+test("sends a PDF notification to the registered account email after persistence", async () => {
+  const response = await callGeneration(letterhead.id, { format: "PDF" });
+
+  assert.equal(response.statusCode, 201);
+  assert.equal(response.emails.length, 1);
+  assert.deepEqual(response.emails[0], {
+    to: "registered-user@example.com",
+    userName: "Registered User",
+    fileName: response.body.document.fileName,
+    format: "PDF",
+    templateName: letterhead.name,
+    generatedAt: new Date("2025-01-01T00:00:00.000Z"),
+  });
+  assert.notEqual(response.emails[0].to, businessProfile.email);
+});
+
+test("sends a DOCX notification to the registered account email after persistence", async () => {
+  const response = await callGeneration(letterhead.id, { format: "DOCX" });
+
+  assert.equal(response.statusCode, 201);
+  assert.equal(response.emails.length, 1);
+  assert.equal(response.emails[0].to, "registered-user@example.com");
+  assert.equal(response.emails[0].format, "DOCX");
+  assert.match(response.emails[0].fileName, /\.docx$/);
+});
+
+test("does not send a notification when validation fails", async () => {
+  const response = await callGeneration(
+    letterhead.id,
+    { format: "PDF" },
+    { ...businessProfile, contactNumber: null },
+  );
+
+  assert.equal(response.statusCode, 422);
+  assert.equal(response.body.code, "MISSING_REQUIRED_FIELDS");
+  assert.equal(response.emails.length, 0);
+});
+
+test("does not send a notification when S3 upload fails", async () => {
+  const response = await callGeneration(
+    letterhead.id,
+    { format: "PDF" },
+    businessProfile,
+    async () => {
+      const error = new Error("upload failed");
+      error.code = "S3_UPLOAD_FAILED";
+      throw error;
+    },
+  );
+
+  assert.equal(response.statusCode, 502);
+  assert.equal(response.body.code, "S3_UPLOAD_FAILED");
+  assert.equal(response.emails.length, 0);
+});
+
+test("does not send a notification when metadata persistence fails", async () => {
+  const response = await callGeneration(
+    letterhead.id,
+    { format: "PDF" },
+    businessProfile,
+    async () => {
+      const error = new Error("metadata failed");
+      error.code = "METADATA_SAVE_FAILED";
+      throw error;
+    },
+  );
+
+  assert.equal(response.statusCode, 500);
+  assert.equal(response.body.code, "METADATA_SAVE_FAILED");
+  assert.equal(response.emails.length, 0);
+});
+
+test("keeps the generated document when email delivery fails", async () => {
+  const response = await callGeneration(
+    letterhead.id,
+    { format: "PDF" },
+    businessProfile,
+    defaultPersistDocument,
+    async () => {
+      throw new Error("smtp unavailable");
+    },
+  );
+
+  assert.equal(response.statusCode, 201);
+  assert.equal(response.body.success, true);
+  assert.equal(response.emails.length, 1);
 });
 
 test("does not generate when required business fields are missing", async () => {
