@@ -1,0 +1,162 @@
+name: securebiz-backend
+
+services:
+  api-gateway:
+    build:
+      context: ./server/api-gateway
+      dockerfile: Dockerfile
+    image: securebiz/api-gateway:local
+    container_name: securebiz-api-gateway
+    env_file:
+      - ./server/api-gateway/.env
+    environment:
+      PORT: 5000
+      AUTH_SERVICE_URL: http://auth-service:5001
+      BUSINESS_SERVICE_URL: http://business-service:5002
+      DOCUMENT_SERVICE_URL: http://document-service:5003
+      TEMPLATE_SERVICE_URL: http://template-service:5004
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+    ports:
+      - "${GATEWAY_HOST_PORT:-5000}:5000"
+    expose:
+      - "5000"
+    depends_on:
+      auth-service:
+        condition: service_started
+      business-service:
+        condition: service_started
+      document-service:
+        condition: service_started
+      template-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:5000/health', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    dns:
+      - ${DOCKER_DNS_PRIMARY:-8.8.8.8}
+      - ${DOCKER_DNS_SECONDARY:-1.1.1.1}
+    restart: unless-stopped
+    networks:
+      - default
+
+  auth-service:
+    build:
+      context: ./server/auth-service
+      dockerfile: Dockerfile
+    image: securebiz/auth-service:local
+    container_name: securebiz-auth-service
+    env_file:
+      - ./server/auth-service/.env
+    environment:
+      PORT: 5001
+      BUSINESS_SERVICE_URL: http://business-service:5002
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+    expose:
+      - "5001"
+    depends_on:
+      business-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:5001/health', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    dns:
+      - ${DOCKER_DNS_PRIMARY:-8.8.8.8}
+      - ${DOCKER_DNS_SECONDARY:-1.1.1.1}
+    restart: unless-stopped
+    networks:
+      - default
+
+  business-service:
+    build:
+      context: ./server/business-service
+      dockerfile: Dockerfile
+    image: securebiz/business-service:local
+    container_name: securebiz-business-service
+    env_file:
+      - ./server/business-service/.env
+    environment:
+      PORT: 5002
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+    expose:
+      - "5002"
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:5002/health', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    dns:
+      - ${DOCKER_DNS_PRIMARY:-8.8.8.8}
+      - ${DOCKER_DNS_SECONDARY:-1.1.1.1}
+    restart: unless-stopped
+    networks:
+      - default
+
+  document-service:
+    build:
+      context: ./server/document-service
+      dockerfile: Dockerfile
+    image: securebiz/document-service:local
+    container_name: securebiz-document-service
+    env_file:
+      - ./server/document-service/.env
+    environment:
+      PORT: 5003
+      S3_ENDPOINT: http://localstack:4566
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:4566}
+    expose:
+      - "5003"
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:5003/health', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    dns:
+      - ${DOCKER_DNS_PRIMARY:-8.8.8.8}
+      - ${DOCKER_DNS_SECONDARY:-1.1.1.1}
+    restart: unless-stopped
+    networks:
+      - default
+
+  template-service:
+    build:
+      context: ./server/template-service
+      dockerfile: Dockerfile
+    image: securebiz/template-service:local
+    container_name: securebiz-template-service
+    env_file:
+      - ./server/template-service/.env
+    environment:
+      PORT: 5004
+      BUSINESS_SERVICE_URL: http://business-service:5002
+      CLIENT_URL: ${CLIENT_URL:-http://localhost:5173}
+      S3_ENDPOINT: http://localstack:4566
+    expose:
+      - "5004"
+    depends_on:
+      business-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:5004/health', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    dns:
+      - ${DOCKER_DNS_PRIMARY:-8.8.8.8}
+      - ${DOCKER_DNS_SECONDARY:-1.1.1.1}
+    restart: unless-stopped
+    networks:
+      - default
+
+networks:
+  default:
+    name: securebiz_default
+    external: true

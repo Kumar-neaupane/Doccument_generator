@@ -11,6 +11,8 @@ const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 100;
 const DEFAULT_DOWNLOAD_URL_EXPIRY_SECONDS = 300;
+const S3_ENDPOINT = process.env.S3_ENDPOINT;
+const PUBLIC_S3_ENDPOINT = process.env.S3_PUBLIC_ENDPOINT || S3_ENDPOINT;
 const configuredDownloadExpiry = Number.parseInt(process.env.DOWNLOAD_URL_EXPIRY_SECONDS, 10);
 const DOWNLOAD_URL_EXPIRY_SECONDS =
   Number.isInteger(configuredDownloadExpiry) && configuredDownloadExpiry > 0
@@ -126,7 +128,7 @@ const downloadDocument = async (req, res) => {
   }
 
   try {
-    const downloadUrl = await getSignedUrl(
+    const signedUrl = await getSignedUrl(
       s3Client,
       new GetObjectCommand({
         Bucket: document.bucket,
@@ -136,6 +138,14 @@ const downloadDocument = async (req, res) => {
       }),
       { expiresIn: DOWNLOAD_URL_EXPIRY_SECONDS },
     );
+
+    const downloadUrl =
+      PUBLIC_S3_ENDPOINT && S3_ENDPOINT && PUBLIC_S3_ENDPOINT !== S3_ENDPOINT
+        ? signedUrl.replace(
+            S3_ENDPOINT.replace(/\/+$/, ""),
+            PUBLIC_S3_ENDPOINT.replace(/\/+$/, ""),
+          )
+        : signedUrl;
 
     return res.status(200).json({
       success: true,
