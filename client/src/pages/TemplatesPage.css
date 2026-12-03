@@ -12,6 +12,37 @@
   --auth-border: #e2e8f0;
 }
 
+.templates-generated-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.templates-generated-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.templates-generated-list strong,
+.templates-generated-list span {
+  display: block;
+}
+
+.templates-generated-list span {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .templates-coming-soon {
   display: inline-flex;
   align-items: center;

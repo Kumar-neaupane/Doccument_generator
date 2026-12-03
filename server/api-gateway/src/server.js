@@ -27,9 +27,11 @@ const businessPaths = new Set(["/api/businesses/me"]);
 const documentPaths = new Set(["/api/documents", "/api/documents/upload"]);
 const documentItemPattern = /^\/api\/documents\/[^/]+$/;
 const documentDownloadPattern = /^\/api\/documents\/[^/]+\/download$/;
-const templatePaths = new Set(["/api/templates"]);
+const templatePaths = new Set(["/api/templates", "/api/templates/generated"]);
 const templateFieldStatusPattern = /^\/api\/templates\/[^/]+\/field-status$/;
 const templateGenerationPattern = /^\/api\/templates\/[^/]+\/generate$/;
+const generatedDocumentPattern = /^\/api\/templates\/generated\/[^/]+$/;
+const generatedDownloadPattern = /^\/api\/templates\/generated\/[^/]+\/download$/;
 
 app.use(helmet());
 app.use(cors({
@@ -92,7 +94,9 @@ app.use(createProxyMiddleware({
     return (
       templatePaths.has(pathname) ||
       templateFieldStatusPattern.test(pathname) ||
-      templateGenerationPattern.test(pathname)
+      templateGenerationPattern.test(pathname) ||
+      generatedDocumentPattern.test(pathname) ||
+      generatedDownloadPattern.test(pathname)
     );
   },
   on: { proxyReq: fixRequestBody },

@@ -18,6 +18,7 @@ const {
   generateTemplate,
   listTemplates,
 } = require("../src/controllers/templateController");
+const generatedDocumentStorage = require("../src/services/generatedDocumentStorage");
 
 const businessProfile = {
   businessName: "Example Profile Co",
@@ -72,21 +73,39 @@ function setBusinessProfileFetch(profile, status = 200) {
   };
 }
 
-async function callGeneration(templateId, body = {}, profile = businessProfile) {
+async function callGeneration(
+  templateId,
+  body = {},
+  profile = businessProfile,
+  persistDocument = async (data) => ({
+    _id: "507f1f77bcf86cd799439011",
+    templateId: data.templateId,
+    templateName: data.templateName,
+    format: data.format,
+    fileName: data.fileName,
+    mimeType: data.mimeType,
+    size: data.file.length,
+    createdAt: new Date("2025-01-01T00:00:00.000Z"),
+  }),
+) {
   const restoreFetch = setBusinessProfileFetch(profile);
   const response = makeResponse();
+  const previousPersist = generatedDocumentStorage.persistGeneratedDocument;
+  generatedDocumentStorage.persistGeneratedDocument = persistDocument;
   try {
     await generateTemplate(
       {
         params: { templateId },
         headers: { cookie: "token=test-session" },
         body,
+        user: { id: "507f1f77bcf86cd799439011" },
       },
       response,
     );
     return response;
   } finally {
     restoreFetch();
+    generatedDocumentStorage.persistGeneratedDocument = previousPersist;
   }
 }
 
@@ -175,16 +194,20 @@ test("generates a valid DOCX package with saved business information", async () 
   assert.match(documentXml, /info@example\.com/);
 });
 
-test("returns a valid DOCX binary with the correct API headers", async () => {
+test("returns saved document metadata without exposing storage details", async () => {
   const response = await callGeneration(letterhead.id, { format: "DOCX" });
 
-  assert.equal(response.statusCode, 200);
-  assert.equal(
-    response.headers["content-type"],
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  );
-  assert.match(response.headers["content-disposition"], /\.docx"$/);
-  assert.equal(response.body.subarray(0, 2).toString("ascii"), "PK");
+  assert.equal(response.statusCode, 201);
+  assert.equal(response.headers["cache-control"], "private, no-store");
+  assert.equal(response.body.success, true);
+  assert.equal(response.body.document.format, "DOCX");
+  assert.match(response.body.document.fileName, /\.docx$/);
+  assert.equal(response.body.document.mimeType, getContentType("DOCX"));
+  assert.equal(response.body.document.id, "507f1f77bcf86cd799439011");
+  assert.equal("userId" in response.body.document, false);
+  assert.equal("bucket" in response.body.document, false);
+  assert.equal("objectKey" in response.body.document, false);
+  assert.equal("url" in response.body.document, false);
 });
 
 test("does not generate when required business fields are missing", async () => {
@@ -239,20 +262,36 @@ test("generation ignores no client-supplied profile data", async () => {
   assert.equal(response.body.code, "INVALID_GENERATION_OPTIONS");
 });
 
-test("returns binary headers and a path-safe filename", async () => {
+test("returns a path-safe generated filename in the saved metadata", async () => {
   const hostileProfile = {
     ...businessProfile,
     businessName: "../Example\r\nCorp",
   };
   const response = await callGeneration(letterhead.id, { format: "PDF" }, hostileProfile);
 
-  assert.equal(response.statusCode, 200);
-  assert.equal(response.headers["content-type"], "application/pdf");
-  assert.match(response.headers["content-disposition"], /^attachment; filename="/);
-  assert.doesNotMatch(response.headers["content-disposition"], /[\\/\r\n]/);
-  assert.match(response.headers["content-disposition"], /\.pdf"$/);
-  assert.ok(Buffer.isBuffer(response.body));
+  assert.equal(response.statusCode, 201);
+  assert.match(response.body.document.fileName, /\.pdf$/);
+  assert.doesNotMatch(response.body.document.fileName, /[\\/\r\n]/);
   assert.deepEqual(getSupportedFormats(letterhead), ["PDF", "DOCX"]);
+});
+
+test("reports when a metadata failure leaves storage cleanup unresolved", async () => {
+  const response = await callGeneration(
+    letterhead.id,
+    { format: "PDF" },
+    businessProfile,
+    async () => {
+      const error = new Error("cleanup failed");
+      error.code = "METADATA_SAVE_CLEANUP_FAILED";
+      throw error;
+    },
+  );
+
+  assert.equal(response.statusCode, 500);
+  assert.equal(response.body.code, "METADATA_SAVE_CLEANUP_FAILED");
+  assert.equal(response.body.reconciliationRequired, true);
+  assert.match(response.body.message, /cleanup failed/i);
+  assert.equal("objectKey" in response.body, false);
 });
 
 test("creates filename with an extension for only supported formats", () => {

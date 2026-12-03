@@ -1,3 +1,5 @@
+const mongoose = require("mongoose");
+
 const {
   SUPPORTED_BUSINESS_TYPES,
   BUSINESS_TYPE_ALIASES,
@@ -15,6 +17,7 @@ const {
   getContentType,
   getSupportedFormats,
 } = require("../services/documentGenerationService");
+const generatedDocumentStorage = require("../services/generatedDocumentStorage");
 
 const BUSINESS_SERVICE_URL =
   process.env.BUSINESS_SERVICE_URL || "http://localhost:5002";
@@ -221,6 +224,15 @@ async function generateTemplate(req, res) {
     });
   }
 
+  const userId = req.user?.id;
+  if (!mongoose.Types.ObjectId.isValid(userId)) {
+    return res.status(401).json({
+      success: false,
+      code: "AUTHENTICATED_USER_INVALID",
+      message: "Authentication is invalid or expired.",
+    });
+  }
+
   const body = req.body ?? {};
   if (
     typeof body !== "object" ||
@@ -343,14 +355,277 @@ async function generateTemplate(req, res) {
     template.name,
     format,
   );
-  res.setHeader("Content-Type", getContentType(format));
-  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+  let document;
+  try {
+    document = await generatedDocumentStorage.persistGeneratedDocument({
+      userId,
+      templateId: template.id,
+      templateName: template.name,
+      businessType: business.businessType.trim(),
+      format,
+      fileName: filename,
+      mimeType: getContentType(format),
+      file,
+    });
+  } catch (error) {
+    if (error?.code === "S3_UPLOAD_FAILED") {
+      return res.status(502).json({
+        success: false,
+        code: error.code,
+        message: "The generated document could not be saved to storage.",
+      });
+    }
+
+    if (error?.code === "METADATA_SAVE_FAILED") {
+      return res.status(500).json({
+        success: false,
+        code: error.code,
+        message: "Document metadata could not be saved. The uploaded file was removed.",
+      });
+    }
+
+    if (error?.code === "METADATA_SAVE_CLEANUP_FAILED") {
+      return res.status(500).json({
+        success: false,
+        code: error.code,
+        message:
+          "Document metadata could not be saved, and storage cleanup failed. The uploaded object may require reconciliation.",
+        reconciliationRequired: true,
+      });
+    }
+
+    if (error?.code === "STORAGE_CONFIGURATION_FAILED") {
+      return res.status(503).json({
+        success: false,
+        code: error.code,
+        message: "Document storage is not configured.",
+      });
+    }
+
+    if (error?.code === "METADATA_MODEL_UNAVAILABLE") {
+      return res.status(503).json({
+        success: false,
+        code: error.code,
+        message: "Document metadata storage is unavailable.",
+      });
+    }
+
+    console.error(
+      "Generated document persistence failed:",
+      typeof error?.name === "string" ? error.name : "UnknownError",
+    );
+    return res.status(500).json({
+      success: false,
+      code: "DOCUMENT_SAVE_FAILED",
+      message: "The generated document could not be saved.",
+    });
+  }
+
   res.setHeader("Cache-Control", "private, no-store");
-  return res.status(200).send(file);
+  return res.status(201).json({
+    success: true,
+    message: "Document generated and saved successfully.",
+    document: {
+      id: document._id?.toString() || document.id,
+      templateId: document.templateId,
+      templateName: document.templateName,
+      format: document.format,
+      fileName: document.fileName,
+      mimeType: document.mimeType,
+      size: document.size,
+      createdAt: document.createdAt,
+    },
+  });
+}
+
+function serializeGeneratedDocument(document) {
+  return {
+    id: document._id?.toString() || document.id,
+    templateId: document.templateId,
+    templateName: document.templateName,
+    format: document.format,
+    fileName: document.fileName,
+    name: document.fileName,
+    mimeType: document.mimeType,
+    type: document.format,
+    status: "Generated",
+    size: document.size,
+    createdAt: document.createdAt,
+    generatedAt: document.createdAt,
+  };
+}
+
+function buildContentDisposition(fileName) {
+  const name = String(fileName || "download");
+  const fallback = name.replace(/[^\x20-\x7E]/g, "_").replace(/["\\]/g, "_");
+  const encoded = encodeURIComponent(name).replace(
+    /['()*]/g,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+}
+
+async function findOwnedGeneratedDocument(req) {
+  const GeneratedDocument = require("../models/GeneratedDocument");
+
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return {
+      status: 404,
+      body: { success: false, message: "Document not found." },
+    };
+  }
+
+  const document = await GeneratedDocument.findById(req.params.id);
+  if (!document) {
+    return {
+      status: 404,
+      body: { success: false, message: "Document not found." },
+    };
+  }
+
+  if (document.userId.toString() !== String(req.user.id)) {
+    return {
+      status: 403,
+      body: { success: false, message: "You do not have access to this document." },
+    };
+  }
+
+  return { document };
+}
+
+async function listGeneratedDocuments(req, res) {
+  let GeneratedDocument;
+  try {
+    GeneratedDocument = require("../models/GeneratedDocument");
+  } catch (error) {
+    console.error(
+      "Generated document metadata model is unavailable:",
+      error?.name || "UnknownError",
+    );
+    return res.status(503).json({
+      success: false,
+      code: "METADATA_MODEL_UNAVAILABLE",
+      message: "Document metadata storage is unavailable.",
+    });
+  }
+
+  try {
+    const documents = await GeneratedDocument.find({ userId: req.user.id })
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(100);
+
+    return res.status(200).json({
+      success: true,
+      generatedDocuments: documents.map(serializeGeneratedDocument),
+    });
+  } catch (error) {
+    console.error("Generated document listing failed:", error?.name || "UnknownError");
+    return res.status(500).json({
+      success: false,
+      message: "Generated documents could not be loaded.",
+    });
+  }
+}
+
+async function getGeneratedDocument(req, res) {
+  try {
+    const found = await findOwnedGeneratedDocument(req);
+    if (!found.document) {
+      return res.status(found.status).json(found.body);
+    }
+
+    return res.status(200).json({
+      success: true,
+      document: serializeGeneratedDocument(found.document),
+    });
+  } catch (error) {
+    console.error("Generated document lookup failed:", error?.name || "UnknownError");
+    return res.status(500).json({
+      success: false,
+      message: "The document could not be loaded.",
+    });
+  }
+}
+
+async function downloadGeneratedDocument(req, res) {
+  let found;
+  try {
+    found = await findOwnedGeneratedDocument(req);
+  } catch (error) {
+    console.error("Generated document lookup failed:", error?.name || "UnknownError");
+    return res.status(500).json({
+      success: false,
+      message: "The document could not be loaded.",
+    });
+  }
+
+  if (!found.document) {
+    return res.status(found.status).json(found.body);
+  }
+
+  let storage;
+  try {
+    storage = require("../config/s3");
+  } catch (error) {
+    console.error(
+      "Template Service S3 configuration is unavailable:",
+      error?.name || "UnknownError",
+    );
+    return res.status(503).json({
+      success: false,
+      code: "STORAGE_CONFIGURATION_FAILED",
+      message: "Document storage is not configured.",
+    });
+  }
+
+  try {
+    const { GetObjectCommand } = require("@aws-sdk/client-s3");
+    const result = await storage.s3Client.send(
+      new GetObjectCommand({
+        Bucket: found.document.bucket,
+        Key: found.document.objectKey,
+      }),
+    );
+
+    res.status(200);
+    res.setHeader("Content-Type", found.document.mimeType);
+    res.setHeader("Content-Disposition", buildContentDisposition(found.document.fileName));
+    res.setHeader("Cache-Control", "private, no-store");
+    if (Number.isFinite(found.document.size)) {
+      res.setHeader("Content-Length", String(found.document.size));
+    }
+
+    result.Body.on("error", (error) => {
+      console.error("Generated document stream failed:", error?.name || "UnknownError");
+      if (!res.headersSent) {
+        res.status(502).json({
+          success: false,
+          message: "The document could not be downloaded.",
+        });
+      } else {
+        res.destroy();
+      }
+    });
+
+    return result.Body.pipe(res);
+  } catch (error) {
+    console.error("Generated document download failed:", error?.name || "UnknownError");
+    const missing = error?.name === "NoSuchKey" || error?.$metadata?.httpStatusCode === 404;
+    return res.status(missing ? 404 : 502).json({
+      success: false,
+      message: missing
+        ? "Document not found."
+        : "The document could not be downloaded.",
+    });
+  }
 }
 
 module.exports = {
   listTemplates,
+  listGeneratedDocuments,
+  getGeneratedDocument,
+  downloadGeneratedDocument,
   getTemplateFieldStatus,
   generateTemplate,
 };

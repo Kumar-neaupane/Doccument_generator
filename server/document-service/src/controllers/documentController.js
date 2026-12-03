@@ -51,17 +51,6 @@ function serializeDocument(document) {
   };
 }
 
-async function removeUploadedObject(objectKey) {
-  try {
-    await s3Client.send(new DeleteObjectCommand({ Bucket: bucket, Key: objectKey }));
-  } catch (error) {
-    console.error(
-      `Failed to clean up S3 object "${objectKey}" after a metadata save failure:`,
-      error.name || error.message,
-    );
-  }
-}
-
 const listDocuments = async (req, res) => {
   const page = parsePositiveInteger(req.query.page, DEFAULT_PAGE);
   const limit = parsePositiveInteger(req.query.limit, DEFAULT_LIMIT);
@@ -275,13 +264,25 @@ const uploadDocument = async (req, res) => {
       document: serializeDocument(document),
     });
   } catch (error) {
-    await removeUploadedObject(objectKey);
+    let cleanupFailed = false;
+
+    try {
+      await s3Client.send(new DeleteObjectCommand({ Bucket: bucket, Key: objectKey }));
+    } catch (cleanupError) {
+      cleanupFailed = true;
+      console.error(
+        "Document cleanup failed after metadata save failure:",
+        cleanupError.name || cleanupError.message,
+      );
+    }
 
     console.error("Document metadata save failed:", error.name || error.message);
 
     return res.status(500).json({
       success: false,
-      message: "The document metadata could not be saved.",
+      message: cleanupFailed
+        ? "The document metadata could not be saved, and storage cleanup failed. The uploaded object may require reconciliation."
+        : "The document metadata could not be saved. The uploaded file was removed.",
     });
   }
 };

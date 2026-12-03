@@ -21,7 +21,11 @@ import {
   businessService,
   extractBusinessProfile,
 } from '../services/businessService'
-import { normalizeTemplates, templateService } from '../services/templateService'
+import {
+  normalizeGeneratedDocuments,
+  normalizeTemplates,
+  templateService,
+} from '../services/templateService'
 import './TemplatesPage.css'
 
 export default function TemplatesPage() {
@@ -45,6 +49,10 @@ export default function TemplatesPage() {
   const [isLoggingOut, setIsLoggingOut] = useState(false)
   const [isGenerating, setIsGenerating] = useState(false)
   const [generationNotice, setGenerationNotice] = useState(null)
+  const [generatedDocuments, setGeneratedDocuments] = useState([])
+  const [generatedError, setGeneratedError] = useState('')
+  const [generatedReloadKey, setGeneratedReloadKey] = useState(0)
+  const [downloadingId, setDownloadingId] = useState(null)
   const generationInFlight = useRef(false)
 
   useEffect(() => {
@@ -147,6 +155,29 @@ export default function TemplatesPage() {
   }, [businessType, templateReloadKey])
 
   useEffect(() => {
+    let active = true
+
+    async function loadGeneratedDocuments() {
+      setGeneratedError('')
+      try {
+        const data = await templateService.listGenerated()
+        if (active) setGeneratedDocuments(normalizeGeneratedDocuments(data))
+      } catch (error) {
+        if (!active) return
+        setGeneratedDocuments([])
+        setGeneratedError(
+          getApiErrorMessage(error, 'We could not load your generated documents.'),
+        )
+      }
+    }
+
+    loadGeneratedDocuments()
+    return () => {
+      active = false
+    }
+  }, [generatedReloadKey])
+
+  useEffect(() => {
     if (!selectedTemplate?.id) return undefined
 
     let active = true
@@ -219,22 +250,15 @@ export default function TemplatesPage() {
     setGenerationNotice(null)
     setIsGenerating(true)
 
-    let objectUrl
     try {
       const generated = await templateService.generate(selectedTemplate.id, selectedFormat)
-      objectUrl = window.URL.createObjectURL(generated.blob)
-      const link = window.document.createElement('a')
-      link.href = objectUrl
-      link.download = generated.filename
-      link.rel = 'noopener'
-      window.document.body.appendChild(link)
-      link.click()
-      link.remove()
-
       setGenerationNotice({
         type: 'success',
-        message: `${generated.filename} was generated and downloaded. It is not saved to your SecureBiz account.`,
+        message: 'Document generated and saved to your SecureBiz account.',
+        fileName: generated.document.fileName,
+        format: generated.document.format,
       })
+      setGeneratedReloadKey((value) => value + 1)
     } catch (error) {
       setGenerationNotice({
         type: 'error',
@@ -247,11 +271,29 @@ export default function TemplatesPage() {
           : [],
       })
     } finally {
-      if (objectUrl) {
-        window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 1000)
-      }
       generationInFlight.current = false
       setIsGenerating(false)
+    }
+  }
+
+  const latestGenerated = generatedDocuments.find(
+    (document) =>
+      document.templateName === selectedTemplate?.name &&
+      (document.format || document.type) === selectedFormat,
+  )
+
+  const handleDownload = async (document) => {
+    if (!document?.id || downloadingId) return
+    setDownloadingId(document.id)
+    try {
+      await templateService.download(document)
+    } catch (error) {
+      setGenerationNotice({
+        type: 'error',
+        message: getApiErrorMessage(error, 'The document could not be downloaded.'),
+      })
+    } finally {
+      setDownloadingId(null)
     }
   }
 
@@ -298,8 +340,8 @@ export default function TemplatesPage() {
               <Info size={17} aria-hidden="true" />
               <p>
                 Templates are recommended for your registered business type:{' '}
-                <strong>{businessType}</strong>. Generated files are downloaded
-                directly and are not saved to your account.
+                <strong>{businessType}</strong>. Generated files are saved to your
+                SecureBiz account.
               </p>
             </div>
           ) : null}
@@ -391,6 +433,49 @@ export default function TemplatesPage() {
                 Check Again
               </button>
             </div>
+          )}
+        </section>
+
+        <section className="documents-section">
+          <div className="documents-section__head">
+            <div>
+              <h2>Generated Documents</h2>
+              <p>PDF and DOCX files saved for your account.</p>
+            </div>
+          </div>
+          {generatedError ? (
+            <div className="templates-status" role="alert">
+              <AlertCircle size={22} aria-hidden="true" />
+              <p>{generatedError}</p>
+            </div>
+          ) : generatedDocuments.length ? (
+            <ul className="templates-generated-list">
+              {generatedDocuments.map((document) => (
+                <li key={document.id}>
+                  <div>
+                    <strong>{document.name}</strong>
+                    <span>
+                      {(document.format || document.type || 'FILE').toString().toUpperCase()}
+                      {document.generatedAt
+                        ? ` · ${new Date(document.generatedAt).toLocaleString()}`
+                        : ''}
+                      {document.status ? ` · ${document.status}` : ''}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="auth-button auth-button--secondary templates-action-button"
+                    disabled={downloadingId === document.id}
+                    onClick={() => handleDownload(document)}
+                  >
+                    <Download size={16} aria-hidden="true" />
+                    {downloadingId === document.id ? 'Downloading...' : 'Download'}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="templates-selection__hint">No generated documents yet.</p>
           )}
         </section>
 
@@ -499,6 +584,12 @@ export default function TemplatesPage() {
                   role={generationNotice.type === 'error' ? 'alert' : 'status'}
                 >
                   <p>{generationNotice.message}</p>
+                  {generationNotice.fileName ? (
+                    <p>
+                      <strong>{generationNotice.fileName}</strong>
+                      {generationNotice.format ? ` · ${generationNotice.format}` : ''}
+                    </p>
+                  ) : null}
                   {generationMissingFieldLabels.length ? (
                     <>
                       <ul className="templates-field-check__list">
@@ -518,8 +609,8 @@ export default function TemplatesPage() {
               <div className="templates-selection__actions">
                 <p className="templates-selection__hint">
                   <Info size={15} aria-hidden="true" />
-                  Generation is available for supported templates. Generated files are
-                  temporary and are not stored in SecureBiz.
+                  Generated files are saved to your SecureBiz account and can be downloaded
+                  below.
                 </p>
                 <div className="templates-selection__buttons">
                   <button
@@ -548,11 +639,14 @@ export default function TemplatesPage() {
                   <button
                     type="button"
                     className="auth-button auth-button--secondary templates-action-button"
-                    disabled
-                    title="Coming soon"
+                    disabled={!latestGenerated || Boolean(downloadingId)}
+                    title={latestGenerated ? 'Download the latest generated file' : 'Generate a document first'}
+                    onClick={() => handleDownload(latestGenerated)}
                   >
                     <Download size={17} aria-hidden="true" />
-                    Download
+                    {downloadingId && latestGenerated?.id === downloadingId
+                      ? 'Downloading...'
+                      : 'Download'}
                   </button>
                 </div>
               </div>

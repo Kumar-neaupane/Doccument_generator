@@ -79,7 +79,8 @@ export function normalizeGeneratedDocument(item) {
   return {
     id: String(id),
     name: String(name),
-    type: firstValue(item.type, item.mimeType, item.fileType, item.format) || 'PDF',
+    type: firstValue(item.format, item.type, item.mimeType, item.fileType) || 'PDF',
+    format: firstValue(item.format, item.fileType) || '',
     status: firstValue(item.status, item.generationStatus) || 'Generated',
     generatedAt: firstValue(item.generatedAt, item.createdAt, item.created_at, item.date),
     downloadUrl: firstValue(item.downloadUrl, item.url, item.fileUrl),
@@ -129,31 +130,7 @@ function triggerDownload(href, filename) {
   link.remove()
 }
 
-function getGeneratedFilename(contentDisposition, templateId, format) {
-  const encoded = String(contentDisposition || '').match(/filename\*=UTF-8''([^;]+)/i)
-  const standard = String(contentDisposition || '').match(/filename="?([^";]+)"?/i)
-  let filename = standard?.[1] || ''
-
-  if (encoded) {
-    try {
-      filename = decodeURIComponent(encoded[1])
-    } catch {
-      filename = ''
-    }
-  }
-
-  const safeFilename = filename
-    .split(/[\\/]/)
-    .pop()
-    .replace(/[^A-Za-z0-9._-]/g, '-')
-    .replace(/^\.+/, '')
-  return safeFilename || `securebiz-${templateId}.${format.toLowerCase()}`
-}
-
-const generatedContentTypes = {
-  PDF: 'application/pdf',
-  DOCX: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-}
+const supportedGenerationFormats = new Set(['PDF', 'DOCX'])
 
 const downloadableMimeTypes = new Set([
   'application/pdf',
@@ -216,53 +193,31 @@ export const templateService = {
 
   async generate(templateId, format) {
     const normalizedFormat = String(format || '').trim().toUpperCase()
-    const contentType = generatedContentTypes[normalizedFormat]
-    if (!contentType) throw new Error('Select PDF or DOCX as the document format.')
-
-    let response
-    try {
-      response = await api.post(
-        `/api/templates/${encodeURIComponent(String(templateId))}/generate`,
-        { format: normalizedFormat },
-        {
-          responseType: 'blob',
-          headers: { Accept: Object.values(generatedContentTypes).join(', ') },
-        },
-      )
-    } catch (error) {
-      const body = error?.response?.data
-      if (body && typeof body.text === 'function') {
-        const text = await body.text()
-        try {
-          error.response.data = JSON.parse(text)
-        } catch {
-          error.response.data = {
-            message: 'Document generation failed with an invalid server response.',
-          }
-        }
-      }
-      throw error
+    if (!supportedGenerationFormats.has(normalizedFormat)) {
+      throw new Error('Select PDF or DOCX as the document format.')
     }
 
-    const blob = response.data
-    if (!blob || typeof blob.size !== 'number' || blob.size === 0) {
-      throw new Error('The generated document was empty.')
+    const response = await api.post(
+      `/api/templates/${encodeURIComponent(String(templateId))}/generate`,
+      { format: normalizedFormat },
+      { headers: { Accept: 'application/json' } },
+    )
+    const data = readJson(response, 'Document generation response was invalid.')
+    const document = data?.document
+
+    if (
+      data?.success !== true ||
+      !document ||
+      typeof document.id !== 'string' ||
+      !document.id ||
+      typeof document.fileName !== 'string' ||
+      !document.fileName ||
+      document.format !== normalizedFormat
+    ) {
+      throw new Error(data?.message || 'Document generation response was invalid.')
     }
 
-    const actualContentType = String(blob.type || '').split(';')[0].trim().toLowerCase()
-    if (actualContentType !== contentType) {
-      throw new Error('The generated document format did not match the requested format.')
-    }
-
-    return {
-      blob,
-      filename: getGeneratedFilename(
-        response.headers?.['content-disposition'],
-        String(templateId),
-        normalizedFormat,
-      ),
-      format: normalizedFormat,
-    }
+    return data
   },
 
   listGenerated() {
@@ -278,10 +233,24 @@ export const templateService = {
   },
 
   async download(document) {
-    const response = await api.get(
-      `/api/templates/generated/${encodeURIComponent(document.id)}`,
-      { responseType: 'blob' },
-    )
+    let response
+    try {
+      response = await api.get(
+        `/api/templates/generated/${encodeURIComponent(document.id)}/download`,
+        { responseType: 'blob' },
+      )
+    } catch (error) {
+      const data = error?.response?.data
+      if (typeof Blob !== 'undefined' && data instanceof Blob) {
+        const text = await data.text()
+        try {
+          error.response.data = JSON.parse(text)
+        } catch {
+          error.response.data = { message: text }
+        }
+      }
+      throw error
+    }
     await saveDownloadResponse(response.data, document.name)
   },
 }
