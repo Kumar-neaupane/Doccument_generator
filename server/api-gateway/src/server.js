@@ -9,13 +9,30 @@ const morgan = require("morgan");
 const rateLimit = require("express-rate-limit");
 const { createProxyMiddleware, fixRequestBody } = require("http-proxy-middleware");
 
+const parseAllowedOrigins = (value) => {
+  const origins = [...new Set(String(value || "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean))];
+
+  return origins.length > 0 ? origins : ["http://localhost:5173"];
+};
+
+const serviceUrl = (url, hostport, fallback) => {
+  const privateHostport = String(hostport || "").trim();
+
+  if (privateHostport) return `http://${privateHostport}`;
+
+  return String(url || "").trim() || fallback;
+};
+
 const app = express();
 const PORT = process.env.PORT || 5000;
-const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173";
-const AUTH_SERVICE_URL = process.env.AUTH_SERVICE_URL || "http://localhost:5001";
-const BUSINESS_SERVICE_URL = process.env.BUSINESS_SERVICE_URL || "http://localhost:5002";
-const DOCUMENT_SERVICE_URL = process.env.DOCUMENT_SERVICE_URL || "http://localhost:5003";
-const TEMPLATE_SERVICE_URL = process.env.TEMPLATE_SERVICE_URL || "http://localhost:5004";
+const allowedOrigins = parseAllowedOrigins(process.env.FRONTEND_URL);
+const AUTH_SERVICE_URL = serviceUrl(process.env.AUTH_SERVICE_URL, process.env.AUTH_SERVICE_HOSTPORT, "http://localhost:5001");
+const BUSINESS_SERVICE_URL = serviceUrl(process.env.BUSINESS_SERVICE_URL, process.env.BUSINESS_SERVICE_HOSTPORT, "http://localhost:5002");
+const DOCUMENT_SERVICE_URL = serviceUrl(process.env.DOCUMENT_SERVICE_URL, process.env.DOCUMENT_SERVICE_HOSTPORT, "http://localhost:5003");
+const TEMPLATE_SERVICE_URL = serviceUrl(process.env.TEMPLATE_SERVICE_URL, process.env.TEMPLATE_SERVICE_HOSTPORT, "http://localhost:5004");
 
 const authPaths = new Set([
   "/api/auth/register",
@@ -35,7 +52,7 @@ const generatedDownloadPattern = /^\/api\/templates\/generated\/[^/]+\/download$
 
 app.use(helmet());
 app.use(cors({
-  origin: FRONTEND_URL,
+  origin: allowedOrigins,
   credentials: true,
   exposedHeaders: ["Content-Disposition"],
 }));

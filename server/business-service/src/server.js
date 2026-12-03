@@ -11,13 +11,22 @@ const rateLimit = require("express-rate-limit");
 const connectDB = require("./db");
 const businessRoutes = require("./routes/businessRoutes");
 
+const parseAllowedOrigins = (value) => {
+  const origins = [...new Set(String(value || "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean))];
+
+  return origins.length > 0 ? origins : ["http://localhost:5173"];
+};
+
 const app = express();
 const PORT = process.env.PORT || 5002;
-const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173";
+const allowedOrigins = parseAllowedOrigins(process.env.FRONTEND_URL);
 
 app.use(helmet());
 app.use(cors({
-  origin: FRONTEND_URL,
+  origin: allowedOrigins,
   credentials: true
 }));
 app.use(express.json());

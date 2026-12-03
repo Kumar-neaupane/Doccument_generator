@@ -20,8 +20,10 @@ const {
 const generatedDocumentStorage = require("../services/generatedDocumentStorage");
 const emailNotificationService = require("../services/emailNotificationService");
 
-const BUSINESS_SERVICE_URL =
-  process.env.BUSINESS_SERVICE_URL || "http://localhost:5002";
+const BUSINESS_SERVICE_HOSTPORT = String(process.env.BUSINESS_SERVICE_HOSTPORT || "").trim();
+const BUSINESS_SERVICE_URL = BUSINESS_SERVICE_HOSTPORT
+  ? `http://${BUSINESS_SERVICE_HOSTPORT}`
+  : process.env.BUSINESS_SERVICE_URL || "http://localhost:5002";
 const allowedQueryParameters = new Set(["businessType", "category"]);
 
 function readSingleValue(value) {

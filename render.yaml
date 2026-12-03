@@ -1,0 +1,151 @@
+envVarGroups:
+  - name: securebiz-shared
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: FRONTEND_URL
+        value: http://localhost:5173,https://doccument-generator1-bxprfr662-kumar-neupanes-projects-a7616ba4.vercel.app
+      - key: CLIENT_URL
+        value: https://doccument-generator1-bxprfr662-kumar-neupanes-projects-a7616ba4.vercel.app
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: AWS_REGION
+        value: us-east-1
+
+services:
+  - type: web
+    name: securebiz-api-gateway
+    runtime: docker
+    rootDir: server/api-gateway
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    region: oregon
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: 10000
+      - fromGroup: securebiz-shared
+      - key: AUTH_SERVICE_HOSTPORT
+        fromService:
+          type: web
+          name: securebiz-auth-service
+          property: hostport
+      - key: BUSINESS_SERVICE_HOSTPORT
+        fromService:
+          type: web
+          name: securebiz-business-service
+          property: hostport
+      - key: DOCUMENT_SERVICE_HOSTPORT
+        fromService:
+          type: web
+          name: securebiz-document-service
+          property: hostport
+      - key: TEMPLATE_SERVICE_HOSTPORT
+        fromService:
+          type: web
+          name: securebiz-template-service
+          property: hostport
+
+  - type: web
+    name: securebiz-auth-service
+    runtime: docker
+    rootDir: server/auth-service
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    region: oregon
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: 10000
+      - fromGroup: securebiz-shared
+      - key: MONGODB_URI
+        sync: false
+      - key: BUSINESS_SERVICE_HOSTPORT
+        fromService:
+          type: web
+          name: securebiz-business-service
+          property: hostport
+
+  - type: web
+    name: securebiz-business-service
+    runtime: docker
+    rootDir: server/business-service
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    region: oregon
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: 10000
+      - fromGroup: securebiz-shared
+      - key: MONGODB_URI
+        sync: false
+
+  - type: web
+    name: securebiz-document-service
+    runtime: docker
+    rootDir: server/document-service
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    region: oregon
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: 10000
+      - fromGroup: securebiz-shared
+      - key: MONGODB_URI
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_PUBLIC_ENDPOINT
+        sync: false
+      - key: AWS_DOCUMENTS_BUCKET
+        sync: false
+      - key: DOWNLOAD_URL_EXPIRY_SECONDS
+        value: 300
+
+  - type: web
+    name: securebiz-template-service
+    runtime: docker
+    rootDir: server/template-service
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    region: oregon
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: 10000
+      - fromGroup: securebiz-shared
+      - key: MONGODB_URI
+        sync: false
+      - key: BUSINESS_SERVICE_HOSTPORT
+        fromService:
+          type: web
+          name: securebiz-business-service
+          property: hostport
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_ENDPOINT
+        sync: false
+      - key: AWS_TEMPLATES_BUCKET
+        sync: false
+      - key: EMAIL_HOST
+        value: smtp.gmail.com
+      - key: EMAIL_PORT
+        value: 587
+      - key: EMAIL_SECURE
+        value: false
+      - key: EMAIL_USER
+        sync: false
+      - key: EMAIL_APP_PASSWORD
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
