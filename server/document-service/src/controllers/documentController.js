@@ -5,14 +5,16 @@ const { DeleteObjectCommand, GetObjectCommand, PutObjectCommand } = require("@aw
 const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
 
 const Document = require("../models/Document");
-const { bucket, s3Client } = require("../config/s3");
+const {
+  bucket,
+  publicS3Client,
+  s3Client,
+} = require("../config/s3");
 
 const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 100;
 const DEFAULT_DOWNLOAD_URL_EXPIRY_SECONDS = 300;
-const S3_ENDPOINT = process.env.S3_ENDPOINT;
-const PUBLIC_S3_ENDPOINT = process.env.S3_PUBLIC_ENDPOINT || S3_ENDPOINT;
 const configuredDownloadExpiry = Number.parseInt(process.env.DOWNLOAD_URL_EXPIRY_SECONDS, 10);
 const DOWNLOAD_URL_EXPIRY_SECONDS =
   Number.isInteger(configuredDownloadExpiry) && configuredDownloadExpiry > 0
@@ -129,7 +131,7 @@ const downloadDocument = async (req, res) => {
 
   try {
     const signedUrl = await getSignedUrl(
-      s3Client,
+      publicS3Client,
       new GetObjectCommand({
         Bucket: document.bucket,
         Key: document.objectKey,
@@ -139,20 +141,12 @@ const downloadDocument = async (req, res) => {
       { expiresIn: DOWNLOAD_URL_EXPIRY_SECONDS },
     );
 
-    const downloadUrl =
-      PUBLIC_S3_ENDPOINT && S3_ENDPOINT && PUBLIC_S3_ENDPOINT !== S3_ENDPOINT
-        ? signedUrl.replace(
-            S3_ENDPOINT.replace(/\/+$/, ""),
-            PUBLIC_S3_ENDPOINT.replace(/\/+$/, ""),
-          )
-        : signedUrl;
-
     return res.status(200).json({
       success: true,
       documentId: document._id.toString(),
       fileName: document.originalName,
       mimeType: document.mimeType,
-      downloadUrl,
+      downloadUrl: signedUrl,
       expiresIn: DOWNLOAD_URL_EXPIRY_SECONDS,
     });
   } catch (error) {

@@ -111,6 +111,7 @@ services:
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173,https://doccument-generator1-bxprfr662-kumar-neupanes-projects-a7616ba4.vercel.app}
       S3_ENDPOINT: http://localstack:4566
       S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:4566}
+      S3_REGION: ${LOCALSTACK_S3_REGION:-us-east-1}
     expose:
       - "5003"
     healthcheck:
@@ -140,6 +141,7 @@ services:
       BUSINESS_SERVICE_URL: http://business-service:5002
       CLIENT_URL: ${CLIENT_URL:-https://doccument-generator1-bxprfr662-kumar-neupanes-projects-a7616ba4.vercel.app}
       S3_ENDPOINT: http://localstack:4566
+      S3_REGION: ${LOCALSTACK_S3_REGION:-us-east-1}
     expose:
       - "5004"
     depends_on:

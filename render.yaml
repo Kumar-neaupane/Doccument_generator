@@ -4,19 +4,17 @@ envVarGroups:
       - key: NODE_ENV
         value: production
       - key: FRONTEND_URL
-        value: http://localhost:5173,https://doccument-generator1-bxprfr662-kumar-neupanes-projects-a7616ba4.vercel.app
+        value: https://doccument-generator1-bxprfr662-kumar-neupanes-projects-a7616ba4.vercel.app
       - key: CLIENT_URL
         value: https://doccument-generator1-bxprfr662-kumar-neupanes-projects-a7616ba4.vercel.app
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_EXPIRES_IN
         value: 7d
-      - key: AWS_REGION
-        value: us-east-1
 
 services:
   - type: web
-    name: securebiz-api-gateway
+    name: api-gateway
     runtime: docker
     rootDir: server/api-gateway
     dockerfilePath: ./Dockerfile
@@ -27,29 +25,17 @@ services:
       - key: PORT
         value: 10000
       - fromGroup: securebiz-shared
-      - key: AUTH_SERVICE_HOSTPORT
-        fromService:
-          type: web
-          name: securebiz-auth-service
-          property: hostport
-      - key: BUSINESS_SERVICE_HOSTPORT
-        fromService:
-          type: web
-          name: securebiz-business-service
-          property: hostport
-      - key: DOCUMENT_SERVICE_HOSTPORT
-        fromService:
-          type: web
-          name: securebiz-document-service
-          property: hostport
-      - key: TEMPLATE_SERVICE_HOSTPORT
-        fromService:
-          type: web
-          name: securebiz-template-service
-          property: hostport
+      - key: AUTH_SERVICE_URL
+        value: https://auth-service-ka3k.onrender.com
+      - key: BUSINESS_SERVICE_URL
+        value: https://business-service-ilcz.onrender.com
+      - key: DOCUMENT_SERVICE_URL
+        value: https://document-service-qsyb.onrender.com
+      - key: TEMPLATE_SERVICE_URL
+        value: https://template-service-hd8b.onrender.com
 
   - type: web
-    name: securebiz-auth-service
+    name: auth-service
     runtime: docker
     rootDir: server/auth-service
     dockerfilePath: ./Dockerfile
@@ -62,14 +48,11 @@ services:
       - fromGroup: securebiz-shared
       - key: MONGODB_URI
         sync: false
-      - key: BUSINESS_SERVICE_HOSTPORT
-        fromService:
-          type: web
-          name: securebiz-business-service
-          property: hostport
+      - key: BUSINESS_SERVICE_URL
+        value: https://business-service-ilcz.onrender.com
 
   - type: web
-    name: securebiz-business-service
+    name: business-service
     runtime: docker
     rootDir: server/business-service
     dockerfilePath: ./Dockerfile
@@ -84,7 +67,7 @@ services:
         sync: false
 
   - type: web
-    name: securebiz-document-service
+    name: document-service
     runtime: docker
     rootDir: server/document-service
     dockerfilePath: ./Dockerfile
@@ -102,16 +85,18 @@ services:
       - key: AWS_SECRET_ACCESS_KEY
         sync: false
       - key: S3_ENDPOINT
-        sync: false
+        value: https://edelsnphuvsycjhjrktz.storage.supabase.co/storage/v1/s3
       - key: S3_PUBLIC_ENDPOINT
-        sync: false
+        value: https://edelsnphuvsycjhjrktz.storage.supabase.co/storage/v1/s3
+      - key: S3_REGION
+        value: ap-northeast-1
       - key: AWS_DOCUMENTS_BUCKET
-        sync: false
+        value: business-documents
       - key: DOWNLOAD_URL_EXPIRY_SECONDS
         value: 300
 
   - type: web
-    name: securebiz-template-service
+    name: template-service
     runtime: docker
     rootDir: server/template-service
     dockerfilePath: ./Dockerfile
@@ -124,19 +109,18 @@ services:
       - fromGroup: securebiz-shared
       - key: MONGODB_URI
         sync: false
-      - key: BUSINESS_SERVICE_HOSTPORT
-        fromService:
-          type: web
-          name: securebiz-business-service
-          property: hostport
+      - key: BUSINESS_SERVICE_URL
+        value: https://business-service-ilcz.onrender.com
       - key: AWS_ACCESS_KEY_ID
         sync: false
       - key: AWS_SECRET_ACCESS_KEY
         sync: false
       - key: S3_ENDPOINT
-        sync: false
+        value: https://edelsnphuvsycjhjrktz.storage.supabase.co/storage/v1/s3
+      - key: S3_REGION
+        value: ap-northeast-1
       - key: AWS_TEMPLATES_BUCKET
-        sync: false
+        value: generated-templates
       - key: EMAIL_HOST
         value: smtp.gmail.com
       - key: EMAIL_PORT

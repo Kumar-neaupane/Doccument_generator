@@ -141,9 +141,9 @@ function firstValidationMessage(errors) {
 
 async function createBusinessRecord(userId, body) {
   const businessHostport = String(process.env.BUSINESS_SERVICE_HOSTPORT || "").trim();
-  const baseUrl = businessHostport
-    ? `http://${businessHostport}`
-    : process.env.BUSINESS_SERVICE_URL || "http://localhost:5002";
+  const baseUrl =
+    String(process.env.BUSINESS_SERVICE_URL || "").trim() ||
+    (businessHostport ? `http://${businessHostport}` : "http://localhost:5002");
   const token = jwt.sign(
     { type: "service", purpose: "business-create" },
     process.env.JWT_SECRET,

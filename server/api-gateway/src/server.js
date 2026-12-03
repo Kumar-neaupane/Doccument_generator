@@ -19,11 +19,15 @@ const parseAllowedOrigins = (value) => {
 };
 
 const serviceUrl = (url, hostport, fallback) => {
+  const configuredUrl = String(url || "").trim();
+
+  if (configuredUrl) return configuredUrl;
+
   const privateHostport = String(hostport || "").trim();
 
   if (privateHostport) return `http://${privateHostport}`;
 
-  return String(url || "").trim() || fallback;
+  return fallback;
 };
 
 const app = express();
